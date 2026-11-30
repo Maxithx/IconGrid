@@ -2477,6 +2477,7 @@ MÅLTE FAKTA FØR (PoE i baggrunden ~57 FPS, VS Code i fokus):
 - Runtime-fix efter fjernelsen: `RefreshStatusRequested="GpuUndervoltRefreshButton_Click"` lå stadig på `GpuUndervoltSection` i `GpuTuningPage.xaml` og gav `XamlParseException` ved navigation. Event-wiring, eventdeklaration og den tomme handler er nu fjernet helt. Build 0/0, deployet til `C:\IconGrid`.
 - GPU power-save → Clock-loft viser nu også det beregnede loft i MHz, fx `≈ 840 MHz`, ud for procent-slideren. Værdien beregnes fra `MaxSmClockMhz` i agentens `gpu-power-saving-state.json` og opdateres med det samme, når slideren flyttes. Nye lokaliseringsnøgler i en+da; `check-loc`: 540/540. Build 0/0, deployet til `C:\IconGrid`.
 - COMMITTET/PUSHET 2026-11-27 — commit `f71d172` (`Refine GPU tuning and power-save controls`) på `main`.
+- RELEASE 2026-11-27: **v0.7.0-beta.7** oprettet som prerelease på GitHub — https://github.com/Maxithx/IconGrid/releases/tag/v0.7.0-beta.7. Target commit `019b8e1`. Assets: `IconGrid-0.7.0-beta.7-Setup.exe` (59.737.800 bytes, SHA256 `6FDD8374E92BD4A49B2B9BF41427E37F37181E9AF6E601DF9861C4DBE7A57A8C`) og `IconGrid-v0.7.0-beta.7-win-x64.zip` (83.555.776 bytes, SHA256 `0A0219D8628DEFCEA5DA8982C2C96700A3D3538BBBA7182A828F6A3CD5D0CD8F`) + `.sha256`-filer. Både setup og ZIP er self-contained med .NET 10; ZIP indeholder `IconGrid.exe`, `IconGrid.dll`, `Tools/FpsAgent/IconGridFpsAgent.exe` og runtime-filer.
 
 - Build: 0 fejl / 0 advarsler. Deployet til `C:\IconGrid` kl. 23:51:25 (DLL 1.885.696 bytes).
 - IKKE COMMITTET/PUSHET — kræver eksplicit bruger-godkendelse.
