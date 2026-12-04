@@ -4107,3 +4107,94 @@ MÅLT EFTER FIX (30 sek.): **17** `ApplyWindowSize` (~0,6/sek., nu uden effekt n
 
 BRUGER-FEEDBACK: "det er meget bedre nu vil jeg sige, det er minimalt rystelser nu" → derefter frosset ramme under alarmen som sidste justering.
 
+
+## Refaktorering runde 18: HardwareMonitorAgent.cs 3.501 → 2.718 + 3 nye filer (2026-12-04)
+
+PROBLEM: `Helpers/Hardware/HardwareMonitorAgent.cs` var den største fil i projektet (3.501 linjer) med Win32-interop, GPU-power/undervolt, spil-detektion og state-skrivning i samme fil — plus en ekstra top-level klasse (`FpsState`) til allersidst.
+
+LØSNING (kun kodeflytning; bygget + tabsfriheds-verificeret):
+
+| Fil | Linjer | Indhold |
+|---|---|---|
+| `HardwareMonitorAgent.cs` | **2.718** (−783) | konstanter, `Run`-løkken, spil-detektion, target-state-machine, config-target-validering, proces/state-helpers |
+| `HardwareMonitorAgent.Native.cs` | **142** (ny) | alle Win32 P/Invoke-deklarationer, `MODULEENTRY32W`/`RECT`/`POINT`/`WINDOWPLACEMENT`, `EnumWindowsProc`, `WS_EX`-konstanter |
+| `HardwareMonitorAgent.Gpu.cs` | **663** (ny) | `UpdateGpuPowerSaving`, `TryProcessUndervoltRequest` (+`UndervoltRequest`), `ApplyBackgroundClockCap`, `SeedKnownGamePidsFromConfiguredTarget`, `ResolveBackgroundClockCeilingMhz`, `BuildGpuPowerSavingState`, `WriteGpuPowerSavingState` |
+| `FpsState.cs` | **14** (ny) | den tidligere top-level `FpsState`-klasse, nu i sin egen fil |
+
+Ændringer ud over flytning: klassen er nu `public static **partial** class HardwareMonitorAgent` (krævet for partials), og de to nye agent-filer bruger samme usings + file-scoped namespace som hovedfilen.
+
+VERIFIKATION AF TABSFRIHED: 3.124 trimmede ikke-tomme linjer før → 3.152 efter; **eneste forskel er `public static class` → `public static partial class`** (bekræftet med Compare-Object), 28 ekstra linjer = headers.
+Build 0 fejl/0 advarsler; deployet til `C:\IconGrid`; agenten starter korrekt (`Hardware monitor agent started`) og skriver snapshots hvert sekund.
+
+AFVENTER: brugerens test (overlay/FPS i spil), hvorefter commit.
+
+
+### Træk-rammen var bredere end overlayet (fast ramme → plads kun under alarm) 2026-12-04
+
+BRUGER-RAPPORT: når man trækker gaming overlay-vinduet, er den hvide/grønne move-outline meget bredere end selve baren. Main launcher har ikke problemet.
+
+ÅRSAG: min faste ramme gjorde vinduet `indhold + (230 + 10) × scale` bredt (plads til hotspot-alarmen). Windows tegner træk-outline om **hele vinduet**, ikke om den synlige bjælke — derfor den brede ramme. Samme "faste ramme" gjorde desuden hele det transparente område klikbart (ville blokere klik til spillet).
+
+FIX (`GamingOverlayWindow.ApplyWindowSize`): pladsen reserveres nu **kun mens alarmen vises** (`GamingOverlayHotspotAlertVisible`), hvor den fryses mod frame-resizes. Uden alarm sættes `_stableFrameWidth = indholdsbredde` igen, så:
+- vinduet = barens bredde → træk-outline matcher baren ✔
+- det transparente areal forsvinder → klik går til spillet igen ✔
+
+KENDT AFVEJNING: fordi vinduet igen følger indholdet, kan tekst-ændringer (FPS 22 → 9, "FF: --" → "FF: 4.9", GPU-clockens MHz) give små resizes og dermed lidt flicker. Den komplette løsning er at give de numeriske felter **fast bredde** i `GamingOverlayBar.xaml`, så bjælkens bredde er konstant — så er både outline og flicker løst.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `E7DB657F...`); appen kører.
+
+
+### Overlayet "vistes ikke" ved spilstart — gemt position var delvist uden for skærmen (2026-12-04)
+
+BRUGER-RAPPORT: efter drag-outline-fixet vises gaming overlayet ikke mere når et spil starter.
+
+TRACE-BEVIS (20:25:24 → 20:25:31):
+- `[GameFlow] GameLaunched: ... autoShowOverlay=True` → overlayet **blev** oprettet.
+- `ApplyWindowSize END: Width=875,0 Left=-87,0 preset=Custom` → vinduet blev placeret med **negativ X** (ude til venstre for skærmen), fordi den gemte Custom-position var off-screen.
+- 7 sek. senere: `[DisplayResolutionService] Game session confirmed running and exited; restoring resolution.` + `Confirmed game PID 19620 exited. Clearing confirmation.` → **spillets proces stoppede** (PoE kørte ikke længere), og overlayet lukkede derfor korrekt (`autoCloseOverlay=True`).
+
+TO FEJL:
+1. **Gemt overlay-position blev brugt uden validering** → overlayet kan åbne uden for skærmen og dermed være usynligt.
+2. Spillet/proces-handoff: launcherens `FindAnyGameProcess` gav op efter 60 s (`No qualifying game process found`), og den bekræftede PID (19620) afsluttedes — dvs. PoE-processen var væk, ikke et overlay-problem.
+
+FIX (`GamingOverlayWindow.TryApplySavedPosition`): den gemte position **clampes ind i monitor-work-arean** (`WindowWorkAreaHelper.GetWorkAreaDip` + `Clamp`, NaN-sikker bredde/højde) og logges hvis den blev justeret. Dermed kan overlayet aldrig åbne uden for skærmen, uanset hvad der står i config.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `7A5702AD...`); config viser nu `GamingOverlayWindowLeft=648, Top=16` (gyldig position), preset=Custom.
+
+
+### Overlayet drev væk fra TopRight efter en bredde-ændring (2026-12-04)
+
+BRUGER-RAPPORT: overlayet vises nu, men standardplaceringen er forkert — den bør være **TopRight**.
+
+TRACE-BEVIS: `ApplyWindowSize END: Width=875,0 Left=-87,0 Top=16,0` — vinduets bredde ændrede sig (140 → 875), men `Left` blev **ikke** genankret; først 46 sek. senere kom `ApplyPositionPreset: preset=TopRight`. I mellemtiden stod overlayet forkert.
+
+ROOT CAUSE: `ApplyWindowSize` satte `Width`/`MinWidth` uden at gen-ankre til preset-positionen. Så efter enhver bredde-ændring (indhold, popup, alarm) blev vinduet stående på sin gamle `Left` og drev væk fra TopRight.
+
+FIX (`GamingOverlayWindow.ApplyWindowSize`): efter en størrelsesændring kaldes `ApplyPositionPreset()` **med det samme** når preset ikke er `Custom`:
+```csharp
+if (ParsePositionPreset(_viewModel.GamingOverlayPositionPreset) != GamingOverlayPositionPreset.Custom)
+{
+    ApplyPositionPreset();
+}
+```
+Koden har fortsat `"TopRight"` som standard alle steder (ConfigModel, MainViewModel-felt, settings-states, reset), og brugerens config står nu også på `TopRight`.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `8DFD3D3E...`); appen kører.
+
+
+## ⛔ REGEL: RØR IKKE drag rectangle / move-resize outline på gaming overlayet (2026-12-04)
+
+**BRUGERKRAV — må ikke ændres igen:**
+
+> Gaming overlayets vindue **skal have præcis barens bredde/højde**. Windows tegner move/resize-outline (den hvide/grønne "drag rectangle") om **hele vinduet** — ikke om den synlige bjælke. Så snart vinduet gøres bredere end baren (fx for at reservere plads til hotspot-alarmen), bliver træk-rammen for bred, og det er en fejl brugeren ikke accepterer.
+
+DERFOR:
+1. **Ingen fast/alerts-headroom-ramme i normal drift.** `_stableFrameWidth` må kun vokse mens `GamingOverlayHotspotAlertVisible` er true; ellers skal den altid være lig indholdsbredden.
+2. **Ingen `HorizontalAlignment`-tricks** for at skjule ekstra bredde — vinduet skal bare matche baren.
+3. Ønskes "flicker-fri" overlay alligevel, skal det løses ved at give de **numeriske felter fast bredde** i `GamingOverlayBar.xaml` (FPS/FT/GPU-clock), IKKE ved at gøre vinduet bredere.
+4. Efter enhver størrelsesændring skal der gen-ankres til preset (`ApplyPositionPreset()`), så placeringen ikke driver (TopRight-standard).
+
+Konsekvenser der ER accepteret: små resizes når tekstbredden skifter (kan give let flicker) — det er den pris brugeren foretrækker frem for en forkert træk-ramme.
+
+---
+

@@ -400,13 +400,23 @@ namespace IconGrid.Views
                 // overlay flicker and shake. The bar is right-aligned inside the frame, so the
                 // extra space is invisible (transparent) and the content never clips.
                 var alertHeadroom = (AlertMaxWidthDip + AlertMarginDip) * scale;
-                var desired = scaledWidth + alertHeadroom;
+                var reserveForAlert = _viewModel.GamingOverlayHotspotAlertVisible;
+                var desired = scaledWidth + (reserveForAlert ? alertHeadroom : 0);
 
-                // While the alert is visible its own animation makes the content grow frame by
-                // frame; growing the frame along with it caused the last visible jitter. The
-                // headroom is already reserved, so the frame is frozen until the alert collapses.
-                if (!_viewModel.GamingOverlayHotspotAlertVisible && desired > _stableFrameWidth)
+                if (reserveForAlert)
                 {
+                    // Grow (and freeze) while the alert is visible: its own animation must not
+                    // resize the frame frame-by-frame.
+                    if (desired > _stableFrameWidth)
+                    {
+                        _stableFrameWidth = desired;
+                    }
+                }
+                else
+                {
+                    // Outside an alert the window must match the bar exactly. A wider window makes
+                    // Windows draw the move/resize outline around the empty transparent headroom,
+                    // which the user sees as an oversized drag rectangle.
                     _stableFrameWidth = desired;
                 }
 
@@ -423,6 +433,14 @@ namespace IconGrid.Views
                 if (Math.Abs(Width - frameWidth) > 0.1)
                 {
                     Width = frameWidth;
+                }
+
+                // Re-anchor immediately after a size change. Otherwise a width change (content
+                // growing/shrinking, the settings popup, the alert) leaves the window at its old
+                // Left, so the overlay drifts away from its TopRight placement.
+                if (ParsePositionPreset(_viewModel.GamingOverlayPositionPreset) != GamingOverlayPositionPreset.Custom)
+                {
+                    ApplyPositionPreset();
                 }
             }
 
@@ -1055,8 +1073,22 @@ namespace IconGrid.Views
             if (_viewModel.TryGetSavedGamingOverlayWindowPosition(out var left, out var top))
             {
                 WindowStartupLocation = WindowStartupLocation.Manual;
-                Left = left;
-                Top = top;
+
+                // A saved position can end up outside the monitor (older build, resolution change,
+                // a wide window that was later narrowed). Left = -87 made the overlay invisible
+                // even though it was open — the "overlay does not show when a game starts" report.
+                var width = double.IsNaN(Width) || Width <= 0 ? 720 : Width;
+                var height = double.IsNaN(Height) || Height <= 0 ? 44 : Height;
+                var area = IconGrid.Helpers.WindowWorkAreaHelper.GetWorkAreaDip(this);
+                var (clampedLeft, clampedTop) = IconGrid.Helpers.WindowWorkAreaHelper.Clamp(left, top, width, height, area);
+
+                if (Math.Abs(clampedLeft - left) > 0.5 || Math.Abs(clampedTop - top) > 0.5)
+                {
+                    LogTrace($"[GamingOverlay] Saved position {left:F1},{top:F1} was off-screen; clamped to {clampedLeft:F1},{clampedTop:F1}.");
+                }
+
+                Left = clampedLeft;
+                Top = clampedTop;
                 return true;
             }
 
