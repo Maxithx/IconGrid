@@ -602,20 +602,33 @@ public bool IsNvidiaGtx =>
         // the user navigates away and back. Unsubscribing here meant the profile
         // drop-downs were never refreshed on the second visit (they appeared empty
         // after a trip into the game).
-        if (!_overviewLoaded)
+        try
         {
-            _overviewLoaded = true;
-            var overview = await HardwareOverviewCache.GetOrLoadAsync();
-            if (overview != null)
+            if (!_overviewLoaded)
             {
-                Overview = overview;
+                _overviewLoaded = true;
+                var overview = await HardwareOverviewCache.GetOrLoadAsync();
+                if (overview != null)
+                {
+                    Overview = overview;
+                }
             }
-        }
 
-        RefreshGpuUndervoltStatus();
-        RefreshAfterburnerProfiles();
-        RefreshCurveChart();
-        _gpuUndervoltTimer.Start();
+            RefreshGpuUndervoltStatus();
+            RefreshAfterburnerProfiles();
+            RefreshCurveChart();
+        }
+        catch (Exception ex)
+        {
+            // async void: anything escaping here reaches the global handler and shuts the
+            // whole launcher down. A hardware/WMI hiccup on page load must never do that.
+            IconGrid.Helpers.Logging.AppTrace.Write($"[GpuTuningPage] Loaded failed: {ex}");
+        }
+        finally
+        {
+            // The live GPU status must keep refreshing even when the overview load failed.
+            _gpuUndervoltTimer.Start();
+        }
     }
 
     private void HardwarePage_Unloaded(object sender, System.Windows.RoutedEventArgs e)

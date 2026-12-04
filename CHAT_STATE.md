@@ -3674,3 +3674,39 @@ RETTET:
 
 VERIFIKATION: build 0 fejl/0 advarsler (to gange, én pr. fix-gruppe), deployet til `C:\IconGrid` (SHA256 `F836467F...` matcher). 8 filer ændret, +171/-67 linjer.
 
+
+### Runde 9: bug hunt i UI-laget (2026-12-04)
+
+SCAN: `async void`-handlere (13), `Tick +=`/`-=` (16/4), `Task.Run` (9), `Dispatcher.Invoke` (23), `PropertyChanged +=`/`-=` i Views, deling med DPI/scale, `OpenProcess`/`CreateToolhelp32Snapshot`/`CreateFile`-parring, samt lokaliserings-paritet (en/da).
+
+RETTET:
+1. **`HardwarePage.HardwarePage_Loaded`** — `async void` + `await HardwareOverviewCache.GetOrLoadAsync()` **uden try/catch**. En fejl (WMI/hardware) ville nå den globale handler og **lukke hele launcheren**, og `_gpuUndervoltTimer.Start()` blev sprunget over, så live GPU-status og kurve-grafen frøs indtil siden blev genåbnet. Nu `try/catch` (log til `AppTrace`) + `finally { _gpuUndervoltTimer.Start(); }`.
+2. **`GpuTuningPage.HardwarePage_Loaded`** — identisk kopi, samme fix (`[GpuTuningPage]` i loggen).
+
+VERIFICERET RENT (ingen ændring nødvendig):
+- **Lokalisering:** 544 en / 544 da nøgler, **0 manglende**, **0 dubletter**, **0 placeholder-mismatch** (`{0}`/`{1}`-sæt identisk i begge sprog → ingen `FormatException` i da).
+- **Event-lækager:** alle `PropertyChanged`-abonnementer i Views (`GamingOverlayPage`, `StartsidePage`, `GameResolutionPage`, `GamingOverlayBar`, `GamingOverlayWindow`, `MainWindow`, `SettingsWindow`) har matchende `-=`; `GameLaunched`/`GameExited` afmeldes ved lukning.
+- **Timers:** `_gpuStatusTimer`, `_refreshTimer`, `_canvasStatusTimer`, `_gpuUndervoltTimer`, `_pollTimer`, `_fpsTimer` stoppes alle ved `Unloaded`/`Dispose`.
+- **Handles:** `IsNonRenderingProcess` lukker Toolhelp-snapshot i `finally`; `AtaDriveReader` bruger `SafeFileHandle` + `CloseHandle(token)` i `finally`; tokens/handles i storage-laget er parret.
+- **Bagrundsloops:** `DisplayResolutionService.WatchProcess`, `MonitorPollingController.QueueUpdate`, `LauncherItemLaunchManager`-scanningen og `DiskStatusCollector` har alle intern try/catch pr. iteration.
+- **Divider/DPI-math:** `VisualTreeHelper.GetDpi`-scale og `GetDpiForMonitor`-scale er clampet (`<=0 ? 1.0`, `Math.Max(1.0, ...)`) → ingen division med 0.
+
+OBSERVATIONER (bevidst ikke ændret — kræver brugerbeslutning):
+- **Duplikeret GPU-tuning-UI:** `HardwarePage` (+ `.GpuUndervolt.cs`) og `GpuTuningPage` (+ `.GpuUndervolt.cs`) er ~2×1.4k linjer næsten identisk kode (samme metoder, samme linjenumre). Begge er live i navigationen (`SettingsWindow` 221 og 227) → risiko for divergens.
+- `GpuTuningPage` oprettes med `new` ved **hver** navigation (HardwarePage caches) → gentaget XAML-opbygning + Afterburner-profil-læsning pr. besøg.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` med matchende SHA256.
+
+
+### Runde 9b: probe-throttle fundet i trace-loggen (2026-12-04)
+
+OBSERVATION I TRACE: `GameEvidenceProbe[visible]` skrev en fuld fingerprint-linje for **explorer** og **brave** næsten hvert sekund (målt: ~7-8 dyre linjer/sek, `trace.log` voksede til 2,7 MB). Hver linje koster en **fuld `EnumWindows`-gennemløbning pr. PID** + `GpuEngineActivity`-sampling (explorer havde 27 engine-instanser) + NVML/VRAM-opslag — dvs. den elevated agent brændte CPU kontinuerligt, mens klassificeringen ikke kan ændre sig så hurtigt.
+
+ÅRSAG: `GameEvidenceProbe.LogCandidate` var den **eneste** probe uden throttle. Vindues-scanningen kalder den for hver kandidat med peak ≥ `NotGameBytes` (250 MB) — og både explorer (~281 MB) og browsere (~260 MB) ligger over den grænse. `MaybeLogTopVramProcesses` har været throttlet til 10 s hele tiden; `LogCandidate` manglede samme beskyttelse.
+
+FIX (`Helpers/Hardware/GameEvidenceProbe.cs`): per-PID throttle på **5 s** via `TryAcquireCandidateLogSlot` (delt `ScanGate`-lock, oprydning af gamle PIDs > 64 poster). Telemetrien bevares — den kommer blot 5 gange sjældnere pr. kandidat.
+
+MÅLT EFTER FIX (trace 10:32): `visible`-linjer for explorer/dwm nu **~6 s fra hinanden pr. PID** (før: hvert sekund), `topvram` uændret hver 10. s. ~20× mindre probe-arbejde.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` med matchende SHA256 (`6406AB8E...`); appen kørende og trace bekræfter den nye kadence.
+

@@ -27,6 +27,17 @@ internal static class GameEvidenceProbe
     private static readonly object ScanGate = new();
     private static DateTime _nextTopVramScanUtc = DateTime.MinValue;
 
+    /// <summary>
+    /// Minimum spacing between two full evidence lines for the SAME pid. Building a line
+    /// costs an EnumWindows pass plus a GPU engine sample, and the window scan asks for a
+    /// line on every candidate whose peak VRAM is above <see cref="GameVramEvidence.NotGameBytes"/>
+    /// — which includes explorer (≈280 MB) and browsers. Without this throttle those
+    /// fingerprints were rebuilt every second forever, burning agent CPU (and trace space)
+    /// while the classification result cannot change that fast.
+    /// </summary>
+    private static readonly TimeSpan CandidateLogInterval = TimeSpan.FromSeconds(5);
+    private static readonly Dictionary<int, DateTime> NextCandidateLogUtc = new();
+
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRect
     {
@@ -182,13 +193,51 @@ internal static class GameEvidenceProbe
             return;
         }
 
+        var now = nowUtc ?? DateTime.UtcNow;
+        if (!TryAcquireCandidateLogSlot(pid, now))
+        {
+            return;
+        }
+
         try
         {
-            log($"{Marker}[{source}] {BuildLine(pid, nativeState, nowUtc ?? DateTime.UtcNow)}");
+            log($"{Marker}[{source}] {BuildLine(pid, nativeState, now)}");
         }
         catch (Exception ex)
         {
             log($"{Marker}[{source}] pid={pid} probe failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// One evidence line per pid per <see cref="CandidateLogInterval"/>. The caller (the
+    /// window scan) runs at 1 Hz and re-offers the same desktop/browser candidates, so
+    /// without this the expensive fingerprint was rebuilt continuously.
+    /// </summary>
+    private static bool TryAcquireCandidateLogSlot(int pid, DateTime nowUtc)
+    {
+        lock (ScanGate)
+        {
+            if (NextCandidateLogUtc.TryGetValue(pid, out var nextUtc) && nowUtc < nextUtc)
+            {
+                return false;
+            }
+
+            NextCandidateLogUtc[pid] = nowUtc.Add(CandidateLogInterval);
+
+            // PIDs of closed processes must not accumulate for the lifetime of the agent.
+            if (NextCandidateLogUtc.Count > 64)
+            {
+                foreach (var stalePid in new List<int>(NextCandidateLogUtc.Keys))
+                {
+                    if (nowUtc >= NextCandidateLogUtc[stalePid])
+                    {
+                        NextCandidateLogUtc.Remove(stalePid);
+                    }
+                }
+            }
+
+            return true;
         }
     }
 
