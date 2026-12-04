@@ -27,6 +27,16 @@ namespace IconGrid.Views
         // Keep one instance so navigating away and back does not rebuild it.
         private HardwarePage? _hardwarePage;
 
+        /// <summary>
+        /// Coalesces settings-window position saves while dragging: LocationChanged fires
+        /// continuously and every save serializes the whole config and rewrites config.json.
+        /// The final position is still persisted by SaveWindowBounds when the window closes.
+        /// </summary>
+        private readonly System.Windows.Threading.DispatcherTimer _positionSaveDebounce = new()
+        {
+            Interval = TimeSpan.FromMilliseconds(400)
+        };
+
         public static readonly DependencyProperty IsSidebarCollapsedProperty =
             DependencyProperty.Register(nameof(IsSidebarCollapsed), typeof(bool), typeof(SettingsWindow),
                 new PropertyMetadata(false, OnIsSidebarCollapsedChanged));
@@ -67,6 +77,11 @@ namespace IconGrid.Views
             }
 
             LocationChanged += SettingsWindow_LocationChanged;
+            _positionSaveDebounce.Tick += (_, _) =>
+            {
+                _positionSaveDebounce.Stop();
+                SaveSettingsPositionNow();
+            };
             Closed += SettingsWindow_Closed;
             Loaded += SettingsWindow_Loaded;
             Unloaded += SettingsWindow_Unloaded;
@@ -149,11 +164,23 @@ namespace IconGrid.Views
             if (WindowState != WindowState.Normal)
                 return;
 
+            // Restart the debounce window instead of writing the config on every move.
+            _positionSaveDebounce.Stop();
+            _positionSaveDebounce.Start();
+        }
+
+        /// <summary>Writes the settings-window position once, after the drag has settled.</summary>
+        private void SaveSettingsPositionNow()
+        {
+            if (WindowState != WindowState.Normal)
+                return;
+
             _viewModel.SaveSettingsWindowPosition(Left, Top);
         }
 
         private void SettingsWindow_Closed(object? sender, EventArgs e)
         {
+            _positionSaveDebounce.Stop();
             SaveWindowBounds();
             LocationChanged -= SettingsWindow_LocationChanged;
             Closed -= SettingsWindow_Closed;

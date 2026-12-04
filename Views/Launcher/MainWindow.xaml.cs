@@ -51,6 +51,22 @@ namespace IconGrid.Views.Launcher
         private bool _skipSavingLocation;
         private bool _isShuttingDown;
 
+        /// <summary>
+        /// When the gaming overlay was last closed. The overlay's close button sits at almost the
+        /// same screen position as the launcher's own close button, and the launcher is restored
+        /// under the cursor when the overlay closes — a click that lands on the launcher X right
+        /// after that is the tail of the overlay click, not a request to quit IconGrid.
+        /// </summary>
+        private DateTime _overlayClosedAtUtc = DateTime.MinValue;
+
+        /// <summary>
+        /// Coalesces launcher position saves. Dragging and the slide-up animation raise
+        /// LocationChanged dozens of times per second, and every save serializes the whole
+        /// config and rewrites config.json through the atomic writer. One write after the
+        /// window has settled keeps the same result at a fraction of the I/O.
+        /// </summary>
+        private readonly DispatcherTimer _positionSaveDebounce;
+
         private double _lastLoggedLeft = double.NaN;
         private double _lastLoggedTop = double.NaN;
         private readonly SettingsWindowCoordinator _settingsWindowCoordinator = new();
@@ -110,6 +126,16 @@ namespace IconGrid.Views.Launcher
                 Interval = TimeSpan.FromSeconds(1)
             };
             _autoHideTimer.Tick += AutoHideTimer_Tick;
+
+            _positionSaveDebounce = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(400)
+            };
+            _positionSaveDebounce.Tick += (_, _) =>
+            {
+                _positionSaveDebounce.Stop();
+                SaveLauncherPositionNow();
+            };
             _windowModeController = new LauncherWindowModeController(
                 this,
                 _viewModel,
@@ -430,6 +456,14 @@ namespace IconGrid.Views.Launcher
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
+            // See _overlayClosedAtUtc: ignore the click that is really the tail of the overlay's
+            // own close click, otherwise the launcher (and the whole app) quits by accident.
+            if (DateTime.UtcNow - _overlayClosedAtUtc < TimeSpan.FromMilliseconds(700))
+            {
+                LogTrace("[Launcher] Ignoring close button click right after the gaming overlay closed.");
+                return;
+            }
+
             ExitApplication();
         }
 
@@ -945,16 +979,21 @@ namespace IconGrid.Views.Launcher
 
         private void OnGamingOverlayClosed()
         {
-            // Always clear the game-hide state so idle-hide/peek can work again.
-            // When the overlay is closed (manually or automatically), the
-            // _isGameHideActive flag must be reset — otherwise the proximity
-            // timer returns immediately and the peek strip becomes dead.
-            //
-            // RestoreLauncherFromGame handles this safely: it clears the flag,
-            // un-minimizes the window, slides to visible if hidden, and
-            // re-applies the normal idle-hide mode so auto-hide/manual-hide
-            // continue to work exactly as configured.
-            _windowModeController?.RestoreLauncherFromGame();
+            // Never let a restore failure (e.g. the launcher being mid-animation or already
+            // closing) escalate into the global dispatcher handler — that shuts down the whole
+            // app, which is exactly the "pressing X on the overlay sometimes closes IconGrid"
+            // report.
+            try
+            {
+                LogTrace($"[GameFlow] GamingOverlayClosed: restoring the launcher.");
+                _overlayClosedAtUtc = DateTime.UtcNow;
+                _windowModeController?.RestoreLauncherFromGame();
+                LogTrace($"[GameFlow] GamingOverlayClosed: launcher restored.");
+            }
+            catch (Exception ex)
+            {
+                LogTrace($"[GameFlow] GamingOverlayClosed: restore failed: {ex}");
+            }
         }
 
         private void RefreshLayoutCardSelection()
@@ -1065,6 +1104,15 @@ namespace IconGrid.Views.Launcher
             // and the native FPS worker.
             if (!_isShuttingDown)
             {
+                // Same "tail of the overlay close click" problem as CloseButton_Click: a WM_CLOSE
+                // that lands within 700 ms of the overlay closing must not quit IconGrid.
+                if (DateTime.UtcNow - _overlayClosedAtUtc < TimeSpan.FromMilliseconds(700))
+                {
+                    LogTrace("[Launcher] Ignoring window close right after the gaming overlay closed.");
+                    e.Cancel = true;
+                    return;
+                }
+
                 e.Cancel = true;
                 ExitApplication();
                 return;
@@ -1072,6 +1120,15 @@ namespace IconGrid.Views.Launcher
 
             _monitorPollingController.Stop();
             _autoHideTimer?.Stop();
+
+            // Flush a pending position save so the debounce window cannot swallow the last
+            // move before shutdown.
+            if (_positionSaveDebounce.IsEnabled)
+            {
+                _positionSaveDebounce.Stop();
+                SaveLauncherPositionNow();
+            }
+
             HardwareMonitorTaskManager.SignalCurrentAgentToStop(LogTrace);
             if (_viewModel != null)
             {
@@ -1092,6 +1149,10 @@ namespace IconGrid.Views.Launcher
 
         private void ExitApplication()
         {
+            // Trace the caller so an accidental quit (e.g. a stray click on the launcher X right
+            // after the gaming overlay closed) can be diagnosed from the trace log.
+            LogTrace($"[Launcher] ExitApplication requested. Caller={new System.Diagnostics.StackTrace().GetFrame(1)?.GetMethod()?.Name}");
+
             // Allow Window_Closing to perform the real teardown.
             _isShuttingDown = true;
 
@@ -1171,9 +1232,26 @@ namespace IconGrid.Views.Launcher
             {
                 if (!_skipSavingLocation)
                 {
-                    _viewModel.SaveWindowPosition(Left, Top);
+                    // Restart the debounce window: one config write after the window has
+                    // stopped moving, instead of one per LocationChanged event.
+                    _positionSaveDebounce.Stop();
+                    _positionSaveDebounce.Start();
                 }
             }
+        }
+
+        /// <summary>
+        /// Writes the current launcher position to the config exactly once. Called by the
+        /// debounce timer and on shutdown (so the last position is never lost).
+        /// </summary>
+        private void SaveLauncherPositionNow()
+        {
+            if (_skipSavingLocation || WindowState != WindowState.Normal)
+            {
+                return;
+            }
+
+            _viewModel.SaveWindowPosition(Left, Top);
         }
     }
 }

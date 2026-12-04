@@ -131,25 +131,39 @@ namespace IconGrid.Views
 
         private void GamingOverlayWindow_Closed(object? sender, EventArgs e)
         {
-            _displayChangeTimer?.Stop();
-            _displayChangeTimer = null;
-            _positionReapplyTimer?.Stop();
-            _positionReapplyTimer = null;
-            _scaleDebounceTimer?.Stop();
-            _scaleDebounceTimer = null;
-            _alertMetricsTimer?.Stop();
-            _alertMetricsTimer = null;
-            _hwndSource?.RemoveHook(WndProc);
-            _hwndSource = null;
-            SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
-            if (OverlayBar?.OverlayRoot != null)
+            // Never let teardown throw: an exception in a Closed handler reaches the global
+            // dispatcher handler, which shuts the whole launcher down. The user reported the
+            // X button "sometimes closing/crashing all of IconGrid". Everything is unsubscribed
+            // defensively so a single failure cannot cascade.
+            try
             {
-                OverlayBar.OverlayRoot.SizeChanged -= OverlayRoot_SizeChanged;
+                _displayChangeTimer?.Stop();
+                _displayChangeTimer = null;
+                _positionReapplyTimer?.Stop();
+                _positionReapplyTimer = null;
+                _scaleDebounceTimer?.Stop();
+                _scaleDebounceTimer = null;
+                _alertMetricsTimer?.Stop();
+                _alertMetricsTimer = null;
+                _hwndSource?.RemoveHook(WndProc);
+                _hwndSource = null;
+                SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
+                if (OverlayBar?.OverlayRoot != null)
+                {
+                    OverlayBar.OverlayRoot.SizeChanged -= OverlayRoot_SizeChanged;
+                }
+                Loaded -= GamingOverlayWindow_Loaded;
+                Closed -= GamingOverlayWindow_Closed;
+                LocationChanged -= GamingOverlayWindow_LocationChanged;
+                if (_viewModel != null)
+                {
+                    _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
+                }
             }
-            Loaded -= GamingOverlayWindow_Loaded;
-            Closed -= GamingOverlayWindow_Closed;
-            LocationChanged -= GamingOverlayWindow_LocationChanged;
-            _viewModel.PropertyChanged -= ViewModel_PropertyChanged;
+            catch (Exception ex)
+            {
+                LogTrace($"[GamingOverlay] Closed cleanup failed: {ex}");
+            }
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -320,8 +334,15 @@ namespace IconGrid.Views
             var extraHeight = OverlayBar.SettingsMenuButton?.IsChecked == true
                 ? (PopupRowSpacing + PopupRowHeight) * scale
                 : 0;
-            Height = (BaseOverlayHeight * scale) + extraHeight;
-            MinHeight = BaseOverlayHeight * scale;
+
+            // The configured height is a MINIMUM: the module row/chrome need more room than a
+            // slim bar, and neither clipping them nor scaling them is acceptable, so the frame
+            // grows to the content when the setting is smaller than the content.
+            var contentHeight = MeasureElementHeight(OverlayBar.OverlayRoot);
+            var barHeight = Math.Max(BaseOverlayHeight * scale, contentHeight);
+
+            Height = barHeight + extraHeight;
+            MinHeight = barHeight;
 
             // The window frame must match the VISUALLY SCALED content. LayoutTransform
             // scales the content but does not change Window.Width by itself — if Width
@@ -687,6 +708,21 @@ namespace IconGrid.Views
             return Math.Ceiling(element.DesiredSize.Width);
         }
 
+        /// <summary>
+        /// Same measurement as <see cref="MeasureElementWidth"/>, for the height axis. Used as the
+        /// minimum frame height so the configured bar height can never clip the module row.
+        /// </summary>
+        private static double MeasureElementHeight(FrameworkElement? element)
+        {
+            if (element == null)
+            {
+                return 0;
+            }
+
+            element.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(element.DesiredSize.Height);
+        }
+
         private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             // When the user picks a new standard placement on the Gaming Overlay
@@ -943,7 +979,15 @@ namespace IconGrid.Views
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
         {
-            Close();
+            try
+            {
+                Close();
+            }
+            catch (Exception ex)
+            {
+                // Closing the overlay must never crash the launcher.
+                LogTrace($"[GamingOverlay] Close failed: {ex}");
+            }
         }
 
         public bool TryApplySavedPosition()

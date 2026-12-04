@@ -581,6 +581,13 @@ namespace IconGrid.Helpers
 
         public void RestoreLauncherFromGame()
         {
+            // A closing/closed launcher must never be restored: Show()/Activate()/animation on
+            // such a window throws and would take the whole app down through the global handler.
+            if (_window == null || !_window.IsLoaded)
+            {
+                return;
+            }
+
             // If the launcher was not hidden for a game AND it is not hidden at
             // all, there is nothing to do. This covers externally started games
             // (e.g. COD from Battle.net) where the launcher stayed visible —
