@@ -76,6 +76,14 @@ public sealed class NvmlGpuLimitController : IDisposable
     /// <summary>Minimum time between clock ceiling changes (driver thrash guard).</summary>
     public const int ClockGovernorIntervalMs = 2000;
 
+    /// <summary>
+    /// The GPU clock table only contains 15 MHz steps (… 1680, 1695, 1710, 1725 …), which is
+    /// visible in the stock V/F curve. A request for e.g. 1700 MHz is rounded UP by the driver
+    /// to 1710, so the overlay showed a higher clock than the user selected. Requests are
+    /// therefore snapped DOWN to a real step: 1700 becomes 1695, never above what was chosen.
+    /// </summary>
+    public const int GpuClockStepMhz = 15;
+
     private const int NvmlSuccess = 0;
     private const int NvmlErrorNotSupported = 3;
     private const uint NvmlClockTypeSm = 1;
@@ -109,6 +117,7 @@ public sealed class NvmlGpuLimitController : IDisposable
     private uint _clockCeilingMhz;
     private bool _clockCeilingDirty;
     private bool _clockLockApplied;
+    private bool _clockLockPinned;
     private bool _clockLimitUnsupported;
     private uint _lastGovernedTempC;
     private int _appliedTargetTempC;
@@ -585,6 +594,7 @@ public sealed class NvmlGpuLimitController : IDisposable
 
         _clockCeilingMhz = ceiling;
         _clockLockApplied = true;
+        _clockLockPinned = false;
         _clockCeilingDirty = false;
         _lastClockGovernUtc = nowUtc;
         WriteRestoreMarker(_appliedPowerMw, _appliedTempC, _fanBoostApplied);
@@ -602,7 +612,7 @@ public sealed class NvmlGpuLimitController : IDisposable
     /// the game has focus. The normal background governor takes over again as
     /// soon as the game loses focus.
     /// </summary>
-    public GpuLimitApplyResult ApplyClockCeiling(int maxMhz)
+    public GpuLimitApplyResult ApplyClockCeiling(int maxMhz, bool pinToCeiling = false)
     {
         if (!IsAvailable)
         {
@@ -627,12 +637,23 @@ public sealed class NvmlGpuLimitController : IDisposable
             MinClockCeilingMhz,
             (int)Math.Max(_maxSmClockMhz, MinClockCeilingMhz));
 
-        if (_clockLockApplied && !_clockCeilingDirty && _clockCeilingMhz == cap)
+        // Snap to a real clock step, rounding DOWN: the driver rounds an unsupported value up
+        // (1700 -> 1710), which made the overlay show more than the user picked.
+        cap = SnapToClockStep(cap);
+
+        if (_clockLockApplied && !_clockCeilingDirty && _clockCeilingMhz == cap && _clockLockPinned == pinToCeiling)
         {
-            return new GpuLimitApplyResult(true, false, $"In-game clock ceiling {cap} MHz.");
+            return new GpuLimitApplyResult(true, false, pinToCeiling
+                ? $"In-game clock locked at {cap} MHz."
+                : $"In-game clock ceiling {cap} MHz.");
         }
 
-        var rc = nvmlDeviceSetGpuLockedClocks(_device, MinLockedClockMhz, cap);
+        // pinToCeiling: the card is held AT the target instead of only being capped.
+        // NVIDIA Boost otherwise stays on a lower voltage step (for example 812 mV /
+        // 1560 MHz) whenever the scene does not demand more, so the user's chosen
+        // clock was never actually reached even though the curve allowed it.
+        var minClockMhz = pinToCeiling ? cap : MinLockedClockMhz;
+        var rc = nvmlDeviceSetGpuLockedClocks(_device, minClockMhz, cap);
         if (rc != NvmlSuccess)
         {
             if (rc == NvmlErrorNotSupported)
@@ -647,6 +668,7 @@ public sealed class NvmlGpuLimitController : IDisposable
 
         _clockCeilingMhz = cap;
         _clockLockApplied = true;
+        _clockLockPinned = pinToCeiling;
         _clockCeilingDirty = false;
         _appliedTargetTempC = 0;
         _appliedCeilingFloorMhz = MinClockCeilingMhz;
@@ -655,6 +677,16 @@ public sealed class NvmlGpuLimitController : IDisposable
         WriteRestoreMarker(_appliedPowerMw, _appliedTempC, _fanBoostApplied);
         _log?.Invoke($"GPU clock governor: in-game ceiling {cap} MHz.");
         return new GpuLimitApplyResult(true, true, $"In-game clock ceiling {cap} MHz.");
+    }
+
+    /// <summary>
+    /// Rounds a requested clock DOWN to a step the card actually supports, so a request for
+    /// 1700 MHz becomes 1695 instead of being rounded up to 1710 by the driver.
+    /// </summary>
+    private static uint SnapToClockStep(uint mhz)
+    {
+        var stepped = mhz - (mhz % GpuClockStepMhz);
+        return stepped >= MinClockCeilingMhz ? stepped : mhz;
     }
 
     /// <summary>
@@ -685,6 +717,7 @@ public sealed class NvmlGpuLimitController : IDisposable
 
         _clockLockApplied = false;
         _clockCeilingMhz = 0;
+        _clockLockPinned = false;
         _clockCeilingDirty = false;
         _appliedTargetTempC = 0;
         _appliedCeilingFloorMhz = 0;

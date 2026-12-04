@@ -1364,16 +1364,19 @@ exit:
         Action<string>? log)
     {
         // The generated undervolt curve is not a hard clock lock by itself: the
-        // NVIDIA boost algorithm can still boost past the flattened curve. Lock the
-        // SM clock to the curve target while the game has focus, so the clock shown
-        // in the overlay actually stops at the value the user selected.
+        // NVIDIA boost algorithm can still boost past the flattened curve, and it can
+        // also stay on a LOWER voltage step than the curve allows (measured: a curve
+        // flattened at 1700 MHz from 850 mV still ran 1560 MHz at 812 mV in Path of
+        // Exile, because the workload never asked for more). Pin the SM clock AT the
+        // selected target while the game has focus, so the clock the user picked is
+        // the clock the card actually runs, and the curve supplies the voltage.
         var undervoltCeilingMhz = config.GpuUndervoltEnabled
             ? Math.Clamp(config.GpuUndervoltTargetClockMhz, 0, 2100)
             : 0;
 
         if (undervoltCeilingMhz > 0 && gameAlive && gameIsForeground)
         {
-            var undervoltResult = gpuLimits.ApplyClockCeiling(undervoltCeilingMhz);
+            var undervoltResult = gpuLimits.ApplyClockCeiling(undervoltCeilingMhz, pinToCeiling: true);
             lastMessage = undervoltResult.Message;
             if (!undervoltResult.Success)
             {

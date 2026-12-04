@@ -4,7 +4,7 @@ using IconGrid.Helpers.Hardware;
 
 namespace IconGrid.Views
 {
-    public partial class GpuTuningPage
+    public partial class GpuTuningHostBase
     {
     public System.Collections.ObjectModel.ObservableCollection<ProfileRow> ProfileRows { get; } = new();
 
@@ -115,7 +115,7 @@ namespace IconGrid.Views
         OnPropertyChanged(nameof(ProfileRows));
     }
 
-    private void ProfileRowGame_Click(object sender, System.Windows.RoutedEventArgs e)
+    protected void ProfileRowGame_Click(object sender, System.Windows.RoutedEventArgs e)
     {
         if ((sender as System.Windows.FrameworkElement)?.DataContext is not ProfileRow row)
         {
@@ -135,7 +135,7 @@ namespace IconGrid.Views
         RefreshCurveChart();
     }
 
-    private void ProfileRowIdle_Click(object sender, System.Windows.RoutedEventArgs e)
+    protected void ProfileRowIdle_Click(object sender, System.Windows.RoutedEventArgs e)
     {
         if ((sender as System.Windows.FrameworkElement)?.DataContext is not ProfileRow row)
         {
@@ -154,7 +154,7 @@ namespace IconGrid.Views
         RefreshCurveChart();
     }
 
-    private void ProfileRowSave_Click(object sender, System.Windows.RoutedEventArgs e)
+    protected void ProfileRowSave_Click(object sender, System.Windows.RoutedEventArgs e)
     {
         if ((sender as System.Windows.FrameworkElement)?.DataContext is not ProfileRow row)
         {
@@ -165,7 +165,7 @@ namespace IconGrid.Views
         GpuUndervoltGenerateCurve_Click(sender, new System.Windows.RoutedEventArgs());
     }
 
-    private void ProfileRowDelete_Click(object sender, System.Windows.RoutedEventArgs e)
+    protected void ProfileRowDelete_Click(object sender, System.Windows.RoutedEventArgs e)
     {
         if ((sender as System.Windows.FrameworkElement)?.DataContext is not ProfileRow row)
         {

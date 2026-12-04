@@ -223,9 +223,9 @@
                                             </Grid.ColumnDefinitions>
                                             <Slider Minimum="{Binding UndervoltMinClockMhz, RelativeSource={RelativeSource AncestorType={x:Type views:GpuTuningPage}}}"
                                                     Maximum="{Binding UndervoltMaxClockMhz, RelativeSource={RelativeSource AncestorType={x:Type views:GpuTuningPage}}}"
-                                                    TickFrequency="25"
-                                                    SmallChange="25"
-                                                    LargeChange="50"
+                                                    TickFrequency="15"
+                                                    SmallChange="15"
+                                                    LargeChange="45"
                                                     IsSnapToTickEnabled="True"
                                                     Style="{StaticResource ModernSliderStyle}"
                                                     Value="{Binding UndervoltTargetClockMhz, RelativeSource={RelativeSource AncestorType={x:Type views:GpuTuningPage}}, Mode=TwoWay}" />

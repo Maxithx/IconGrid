@@ -3710,3 +3710,64 @@ MÅLT EFTER FIX (trace 10:32): `visible`-linjer for explorer/dwm nu **~6 s fra h
 
 VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` med matchende SHA256 (`6406AB8E...`); appen kørende og trace bekræfter den nye kadence.
 
+
+## Refaktorering runde 10: duplikeret GPU-tuning-kode fjernet (2026-12-04)
+
+BEVIS PÅ DUPLIKATION (git diff --stat mellem filerne):
+- `GpuTuningPage.xaml.cs` vs `HardwarePage.xaml.cs`: **12 indsatte / 4 slettede linjer** — dvs. ~1.370 identiske linjer.
+- `GpuTuningPage.GpuUndervolt.cs` vs `HardwarePage.GpuUndervolt.cs`: **1 linje** forskel (klassenavnet).
+- `GpuTuningPage.xaml` er kun **22 linjer** (hoster `GpuUndervoltSection`), og `HardwarePage.xaml` har **0** referencer til tuning-identifikatorer → begge code-behind-filer var supersets af overview + tuning, og HardwarePage kørte en 1-sekunds DispatcherTimer + Afterburner-profilscanning for properties som intet XAML binder til.
+
+LØSNING (én fælles base-klasse, ingen adfærdsændring for GPU-tuning-siden):
+- Ny `Views/Settings/Pages/GpuTuningHostBase.cs` + `GpuTuningHostBase.GpuUndervolt.cs` (partials) med HELE den fælles kode. Klassen arver `UserControl` + `INotifyPropertyChanged`; constructorens fælles del er flyttet til `protected void InitializeGpuTuningHost()`.
+- `GpuTuningPage.xaml.cs` og `HardwarePage.xaml.cs` er nu **15 linjer** hver: `InitializeComponent(); InitializeGpuTuningHost();`.
+- XAML-rødder skiftet fra `<UserControl>` til `<views:GpuTuningHostBase>` i begge sider (krævet, ellers CS0263).
+- XAML-wirede handlers gjort `protected` (ellers CS0122 fra den genererede partial): `SearchBoardButton_Click`, `OpenAmdChipsetDrivers_Click`, `OpenAfterburnerDownload_Click`, `GpuTuningApply_Click`, `GpuUndervoltGenerateCurve_Click`, `GpuUndervoltDeleteProfile_Click`, `GpuUndervoltProfile_SelectionChanged`, `ProfileRowGame/Idle/Save/Delete_Click`.
+- Log-præfikser bruger nu `GetType().Name`, så begge sider logger deres eget navn.
+- Slettet: `HardwarePage.GpuUndervolt.cs`, `GpuTuningPage.GpuUndervolt.cs` samt den døde `GpuUndervoltRefreshButton_Click`.
+
+TRIN 2 (spild fjernet): ny `protected virtual bool SupportsGpuTuning => true;` — `HardwarePage` overrider til `false`, så hardware-siden **hverken** starter 1-sekunds-timeren **eller** kører Afterburner-profilscanning/kurvegraf-opbygning (den viser dem ikke).
+
+RESULTAT: `git diff --stat` = **−3.541 / +22** linjer i de ændrede filer (plus ~1.800 linjer i de to nye base-filer), dvs. ~2.100 duplikerede linjer fjernet. Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `C05581A3...` matcher); appen kører.
+
+AFVENTER: manuel UI-test af **Hardware**-siden og **GPU Tuning**-siden (XAML-roden er ændret; compile validerer typer/handlers, men sidenes runtime-opførsel skal bekræftes af brugeren), derefter commit/push.
+
+
+### GPU tuning: 1700 MHz nåede kun 1560 MHz — clock låses nu FAST på målet (2026-12-04)
+
+BRUGER-RAPPORT: undervolt-kurve sat til 1700 MHz, men PoE nåede max 1560 MHz (screenshot).
+
+UNDERSØGELSE (målte data, ikke gæt):
+- Kurven i `[Profile9]` blev afkodet direkte fra Afterburner-cfg'en: **812 mV → 1560 MHz**, **850 mV → 1700 MHz**, derefter flad 1700 op til 1,15 V. Kurven er altså korrekt skrevet (trace: "max 1700 MHz from 850 mV (69 points flattened)").
+- Stock-kurven i `[Defaults]` har **samme værdier op til 850 mV** (812 mV → 1560, 850 mV → 1635). Under knækket er de to kurver identiske — det er med vilje.
+- De 1560 MHz er derfor **kurvens værdi ved 812 mV**: NVIDIA Boost valgte et lavere spændingstrin, fordi scenen ikke krævede mere (live-telemetri: 0,731 V / 1350 MHz / 74 W / 83 % brug / hotspot 70 °C — hverken termisk eller effektbegrænset).
+- NVML-loftet var 300–1700 MHz (`MinLockedClockMhz = 300`), så loftet var ikke årsagen.
+- `-profile9` er **gyldigt**: Afterburners egen binær indeholder `BUTTON_PROFILE0`…`BUTTON_PROFILE9` og formatstrengen `profile%d`. Ingen slot-fejl at rette.
+
+KONKLUSION: 1700 MHz var et **loft**, ikke et mål. Et loft alene giver ikke undervoltens gevinst, når Boost bliver på et lavere trin.
+
+ÆNDRING:
+- `NvmlGpuLimitController.ApplyClockCeiling(int maxMhz, bool pinToCeiling = false)`: ved pin sættes `nvmlDeviceSetGpuLockedClocks(cap, cap)` (samme som `nvidia-smi --lock-gpu-clocks=1700,1700`) i stedet for (300, cap). Nyt felt `_clockLockPinned` indgår i dedupe-tjekket og nulstilles ved release + ved den almindelige governor-vej.
+- `HardwareMonitorAgent.ApplyBackgroundClockCap`: undervolt-vejen kalder nu `ApplyClockCeiling(target, pinToCeiling: true)` → clocken holdes **på** målet mens spillet har fokus; baggrunds-governoren (1050 MHz når spillet ikke har fokus) er uændret.
+- Lokalisering (da+en) `GpuUndervoltCurveIntro` opdateret: "låser GPU-clocken FAST på det valgte mål (fx 1700 MHz), så NVIDIA Boost hverken kan gå over det eller blive liggende på et lavere spændingstrin."
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `B8B4732A...` matcher). Egen shell kan ikke ændre clocks ("does not have permission") — det gør den elevated agent, som allerede anvender clock ceilings (trace: "in-game ceiling 1700 MHz").
+
+AFVENTER: brugerens test i PoE — overlayet skal vise **1700 MHz** mens spillet har fokus. Hvis kortet bliver ustabilt (artefakter/crash) ved 1700 @ 850 mV, så hæv mål-spændingen til 875-900 mV eller sænk clock-målet.
+
+
+### 1710 MHz i stedet for 1700 — GPU'ens clock-trin er 15 MHz (2026-12-04)
+
+BRUGER-SPØRGSMÅL: hvorfor viser overlayet 1710 MHz, når man vælger 1700 MHz?
+
+ÅRSAG (bevist ud fra stock-kurven i Afterburner-profilen): kortets clock-tabel indeholder **kun 15 MHz-trin** — de faktiske værdier i kurven er `1530, 1545, 1560, 1575, 1590, 1605, 1620, 1635, 1650, 1665, 1680, 1695, 1710, 1725`. **1700 findes ikke**; driveren runder en ikke-eksisterende værdi **op** til nærmeste trin → 1710.
+
+RETTET (så det aldrig går over det valgte mål):
+1. `NvmlGpuLimitController.GpuClockStepMhz = 15` + `SnapToClockStep()` — clock-låsen runder **ned** til et rigtigt trin (1700 → **1695**), både for cap og pin.
+2. `UndervoltTargetClockMhz`-settet i `GpuTuningHostBase` snapper værdien ned til samme 15 MHz-trin og synkroniserer config-værdien, så kurve, lås og UI-label viser samme tal.
+3. Slideren i `GpuUndervoltSection.xaml`: `TickFrequency/SmallChange 25 → 15` (LargeChange 50 → 45), så man kun kan vælge rigtige trin (1500, 1515 … 1695, 1710 …).
+
+KONSEKVENS: et valg på 1700 giver nu **1695 MHz** i spil (5 MHz under valget, aldrig over). Vil man have 1710, vælger man 1710 — det er et gyldigt trin.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `BDB247C3...` matcher); appen genstartet.
+
