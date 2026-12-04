@@ -3790,3 +3790,25 @@ VERIFIKATION AF TABSFRIHED (vigtigt ved ren flytning): alle trimmede ikke-tomme 
 
 NÆSTE SKRIDT (dokumenteret, ikke gjort): `GpuTuningHostBase.Tuning.cs` (730) kan deles yderligere i `.Profiles.cs` (profilscanning, ~287 linjer) og `.Status.cs` (live-status + link-handlers, ~117 linjer), og infrastruktur-helperne `CreateVendorBrush`/`FindHotspotSection`/`FindVisualChild`/`ResolveViewModel`/`OnPropertyChanged` kan flyttes til hovedfilen. Kræver kontrol af doc-kommentar-grænser ved hvert snit.
 
+
+## Refaktorering runde 13: Tuning.cs delt + infrastruktur-helpere flyttet (2026-12-04)
+
+PROBLEM: `GpuTuningHostBase.Tuning.cs` var 730 linjer med fire forskellige ansvar, og infrastruktur-helpere (`ResolveViewModel`, `OnPropertyChanged`, `CreateVendorBrush`, `FindHotspotSection`, `FindVisualChild`) lå begravet i tuning-koden.
+
+LØSNING (kun kodeflytning; bygget + verificeret efter):
+
+| Fil | Linjer | Indhold |
+|---|---|---|
+| `GpuTuningHostBase.cs` | 654 (+58) | state/API **+ infrastruktur**: `ResolveViewModel`, `OnPropertyChanged`, `CreateVendorBrush`, `FindHotspotSection`, `FindVisualChild` (`OnPropertyChanged` ligger nu ved `PropertyChanged`-eventet) |
+| `GpuTuningHostBase.Tuning.cs` | 264 (−466) | kurve-generering, `GpuTuningApply_Click`, `GpuUndervoltGenerateCurve_Click`, `GenerateCurveAsync`, delete/selection |
+| `GpuTuningHostBase.Profiles.cs` | 308 (ny) | `RefreshAfterburnerProfiles(Core)`, `BuildProfileLabel`, `UpdateProfileChoiceLabels`, `RefreshTargetProfileChoices`, `AddProfilePlaceholder` |
+| `GpuTuningHostBase.Status.cs` | 133 (ny) | `RefreshGpuUndervoltStatus` + Afterburner-/driver-knap-handlers |
+
+Snittet blev lagt præcist ved doc-kommentar-grænserne (linje 264 og 556 samt 673 for helperne), så ingen kommentar blev hængende over en metode den ikke beskriver.
+
+VERIFIKATION AF TABSFRIHED: alle trimmede ikke-tomme linjer fra HEAD-versionerne af `GpuTuningHostBase.cs` + `.Tuning.cs` (1.139) blev sammenlignet med de fire nye/ændrede filer (1.165) — **0 linjer mangler** (26 ekstra = gentagne headers).
+
+Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `F1976469...` matcher).
+
+BEMAERK (ikke en regression): ved samtidig start (deploy-scriptets `Start:` + manuel `Start-Process`) vandt den førststartede instans, og dubletten lukkede sig selv med loglinjen "Another IconGrid launcher is already running. Activating it and exiting this instance." — ren single-instance-adfærd. Efter en ren genstart: 2× `IconGrid` + `IconGridFpsAgent` kørende, ingen fejl i hændelsesloggen.
+

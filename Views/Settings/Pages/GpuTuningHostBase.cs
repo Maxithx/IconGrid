@@ -593,4 +593,62 @@ public bool IsNvidiaGtx =>
     public System.Windows.Media.Brush CpuBadgeBackground => CreateVendorBrush(Overview.Cpu.Vendor);
     public System.Windows.Media.Brush GpuBadgeBackground => CreateVendorBrush(Overview.Gpu.Vendor);
 
+
+    private static System.Windows.Media.Brush CreateVendorBrush(string? vendor)
+    {
+        if (string.Equals(vendor, "AMD", System.StringComparison.OrdinalIgnoreCase))
+        {
+            return new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(234, 88, 12));
+        }
+
+        if (string.Equals(vendor, "Intel", System.StringComparison.OrdinalIgnoreCase))
+        {
+            return new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 99, 235));
+        }
+
+        if (string.Equals(vendor, "NVIDIA", System.StringComparison.OrdinalIgnoreCase))
+        {
+            return new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(34, 197, 94));
+        }
+
+        return new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105));
+    }
+
+    /// <summary>
+    /// The page normally receives the MainViewModel as DataContext, but during
+    /// the first load/navigation it can briefly be null. The settings window
+    /// always has the view model, so fall back to its DataContext.
+    /// </summary>
+    private HardwareHotspotSection? FindHotspotSection()
+        => FindVisualChild<HardwareHotspotSection>(this);
+
+    private static T? FindVisualChild<T>(System.Windows.DependencyObject parent)
+        where T : System.Windows.DependencyObject
+    {
+        var childCount = System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent);
+        for (var index = 0; index < childCount; index++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, index);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            var nested = FindVisualChild<T>(child);
+            if (nested != null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    private IconGrid.ViewModels.MainViewModel? ResolveViewModel()
+        => DataContext as IconGrid.ViewModels.MainViewModel
+           ?? System.Windows.Window.GetWindow(this)?.DataContext as IconGrid.ViewModels.MainViewModel;
+
+    private void OnPropertyChanged(string propertyName) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+
 }
