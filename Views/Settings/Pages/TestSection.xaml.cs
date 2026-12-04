@@ -75,19 +75,31 @@ public partial class TestSection : System.Windows.Controls.UserControl, INotifyP
     {
         var sb = new StringBuilder();
         var processes = Process.GetProcessesByName("IconGrid");
-        sb.AppendLine($"IconGrid.exe count: {processes.Length}");
-
-        foreach (var process in processes.OrderBy(p => p.Id))
+        try
         {
-            sb.AppendLine($"- PID {process.Id}, Started={SafeStartTime(process)}");
-            sb.AppendLine($"  SessionId: {SafeGetSessionId(process.Id)}");
-            sb.AppendLine($"  Elevated: {SafeIsProcessElevated(process)}");
-            sb.AppendLine($"  ParentPid: {SafeGetParentProcessId(process.Id)}");
-            sb.AppendLine($"  User: {SafeGetProcessOwner(process.Id)}");
-            sb.AppendLine($"  CommandLine: {SafeGetProcessCommandLine(process.Id)}");
-        }
+            sb.AppendLine($"IconGrid.exe count: {processes.Length}");
 
-        return sb.ToString().TrimEnd();
+            foreach (var process in processes.OrderBy(p => p.Id))
+            {
+                sb.AppendLine($"- PID {process.Id}, Started={SafeStartTime(process)}");
+                sb.AppendLine($"  SessionId: {SafeGetSessionId(process.Id)}");
+                sb.AppendLine($"  Elevated: {SafeIsProcessElevated(process)}");
+                sb.AppendLine($"  ParentPid: {SafeGetParentProcessId(process.Id)}");
+                sb.AppendLine($"  User: {SafeGetProcessOwner(process.Id)}");
+                sb.AppendLine($"  CommandLine: {SafeGetProcessCommandLine(process.Id)}");
+            }
+
+            return sb.ToString().TrimEnd();
+        }
+        finally
+        {
+            // The diagnostics page must not leak one process handle per IconGrid instance
+            // every time it is opened.
+            foreach (var process in processes)
+            {
+                process.Dispose();
+            }
+        }
     }
 
     private static string BuildStartupDiagnosticsInfo()

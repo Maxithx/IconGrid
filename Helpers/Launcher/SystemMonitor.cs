@@ -1304,6 +1304,10 @@ namespace IconGrid.Helpers
         {
             _fpsTimer.Stop();
             _fpsTimer.Tick -= FpsTimer_Tick;
+
+            // The telemetry simulation timer is UI-thread bound and must not keep ticking
+            // (and stepping simulated counters) after the monitor is disposed.
+            _simulationTimer?.Stop();
             try
             {
                 _sharedPing.Dispose();

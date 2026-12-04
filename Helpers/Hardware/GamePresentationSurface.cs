@@ -25,7 +25,9 @@ internal static class GamePresentationSurface
     private const uint MonitorDefaultToNearest = 2;
     private const double CoverageThreshold = 0.98;
 
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    // CharSet.Unicode matches the explicit "W" entry point: without it the marshaller first
+    // probes the ANSI-mangled name (GetWindowLongWA) before falling back to the real export.
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW", CharSet = CharSet.Unicode)]
     private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
 
     [DllImport("user32.dll")]

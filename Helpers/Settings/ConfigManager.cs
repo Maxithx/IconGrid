@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using IconGrid.Models;
 using Newtonsoft.Json;
 
@@ -10,6 +11,11 @@ public class ConfigManager
 {
     private const string PrimaryFolderName = "IconGrid";
     private const string LegacyFolderName = "DesktopLauncherBar";
+
+    // Same retry budget as the monitor agent's state writes: antivirus scanners and sync
+    // clients hold handles on freshly written files for a few milliseconds.
+    private const int AtomicWriteRetryCount = 8;
+    private const int AtomicWriteRetryDelayMs = 6;
 
     public string BaseDirectory { get; }
     public string ConfigPath { get; }
@@ -120,24 +126,37 @@ public class ConfigManager
         var tempPath = path + ".tmp";
         File.WriteAllText(tempPath, content);
 
-        try
+        for (var attempt = 0; attempt < AtomicWriteRetryCount; attempt++)
         {
-            if (File.Exists(path))
+            try
             {
-                // File.Replace is a single atomic rename and keeps the previous file as the
-                // backup. It is also cheap: config.json/items.json are saved on every slider
-                // tick, so copying the file on every save was a waste.
-                File.Replace(tempPath, path, backupPath, ignoreMetadataErrors: true);
+                if (File.Exists(path))
+                {
+                    // File.Replace is a single atomic rename and keeps the previous file as the
+                    // backup. It is also cheap: config.json/items.json are saved on every slider
+                    // tick, so copying the file on every save was a waste.
+                    File.Replace(tempPath, path, backupPath, ignoreMetadataErrors: true);
+                    return;
+                }
+
+                File.Move(tempPath, path);
                 return;
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A transient lock (antivirus, sync client, a reader still closing the file)
+                // must not turn into a lost save or an unhandled exception in the caller.
+                if (attempt < AtomicWriteRetryCount - 1)
+                {
+                    Thread.Sleep(AtomicWriteRetryDelayMs);
+                    continue;
+                }
 
-            File.Move(tempPath, path);
-        }
-        catch
-        {
-            // File.Replace is not available on every filesystem/volume; a plain move still
-            // leaves a complete destination.
-            File.Move(tempPath, path, overwrite: true);
+                // Last resort after the retries: a plain overwrite still leaves a complete
+                // destination, even on a filesystem without ReplaceFile support.
+                File.Move(tempPath, path, overwrite: true);
+                return;
+            }
         }
     }
 

@@ -704,7 +704,17 @@ namespace IconGrid.Models
                 return 0;
             }
 
-            return double.TryParse(raw, out var parsed) ? parsed : 0;
+            // Blueprint props are culture-neutral data (the rest of this class parses with
+            // InvariantCulture). Parsing "1.5" with a Danish current culture would read it as
+            // 15 because '.' is the group separator there, which silently blew up overlay
+            // sizes. Invariant first, then the local format as a fallback.
+            if (double.TryParse(raw, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+            {
+                return parsed;
+            }
+
+            return double.TryParse(raw, out var localParsed) ? localParsed : 0;
         }
 
         private double GetPositive(string key, double fallback)

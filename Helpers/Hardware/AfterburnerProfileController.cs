@@ -261,20 +261,10 @@ public sealed class AfterburnerProfileController
 
         try
         {
-            foreach (var process in Process.GetProcessesByName("MSIAfterburner"))
+            var stopError = StopAfterburnerInstances(out _);
+            if (stopError != null)
             {
-                try
-                {
-                    process.Kill();
-                    process.WaitForExit(5000);
-                }
-                catch (Exception ex)
-                {
-                    return new AfterburnerApplyResult(
-                        false,
-                        false,
-                        $"Could not stop MSI Afterburner (administrator rights are required): {ex.Message}");
-                }
+                return new AfterburnerApplyResult(false, false, stopError);
             }
 
             if (enableVoltageControl)
@@ -472,22 +462,10 @@ public sealed class AfterburnerProfileController
                 end++;
             }
 
-            var wasRunning = false;
-            foreach (var process in Process.GetProcessesByName("MSIAfterburner"))
+            var stopError = StopAfterburnerInstances(out var wasRunning);
+            if (stopError != null)
             {
-                try
-                {
-                    wasRunning = true;
-                    process.Kill();
-                    process.WaitForExit(5000);
-                }
-                catch (Exception ex)
-                {
-                    return new AfterburnerApplyResult(
-                        false,
-                        false,
-                        $"Could not stop MSI Afterburner (administrator rights are required): {ex.Message}");
-                }
+                return new AfterburnerApplyResult(false, false, stopError);
             }
 
             var backupPath = WriteBackup(path);
@@ -727,6 +705,60 @@ public sealed class AfterburnerProfileController
         lines.RemoveRange(start, end - start);
         lines.InsertRange(start, replacement);
         return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>
+    /// Stops every running MSI Afterburner instance. Returns <c>null</c> when they are all gone,
+    /// otherwise the error to surface. The Process objects are always disposed: this runs
+    /// elevated on every profile apply, so leaked handles would accumulate in the agent.
+    /// </summary>
+    private static string? StopAfterburnerInstances(out bool wasRunning)
+    {
+        wasRunning = false;
+        var processes = Process.GetProcessesByName("MSIAfterburner");
+        try
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    // Kill() on an instance that exited on its own throws; that is not a
+                    // permission problem and must not be reported as one.
+                    if (process.HasExited)
+                    {
+                        continue;
+                    }
+
+                    wasRunning = true;
+                    process.Kill();
+                    process.WaitForExit(5000);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Exited between the check and the kill.
+                }
+                catch (Exception ex)
+                {
+                    return $"Could not stop MSI Afterburner (administrator rights are required): {ex.Message}";
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            foreach (var process in processes)
+            {
+                try
+                {
+                    process.Dispose();
+                }
+                catch
+                {
+                    // Best-effort cleanup of the enumeration handles.
+                }
+            }
+        }
     }
 
     /// <summary>

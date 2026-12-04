@@ -207,10 +207,19 @@ namespace IconGrid.ViewModels
                         var found = false;
                         try
                         {
-                            foreach (var process in Process.GetProcessesByName(processName))
+                            var matches = Process.GetProcessesByName(processName);
+                            try
                             {
-                                found = true;
-                                break;
+                                found = matches.Length > 0;
+                            }
+                            finally
+                            {
+                                // Every Process object owns a handle; the array is discarded
+                                // right after this check, so they must be closed here.
+                                foreach (var match in matches)
+                                {
+                                    match.Dispose();
+                                }
                             }
                         }
                         catch { }

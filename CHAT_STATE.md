@@ -3657,3 +3657,20 @@ VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` med SHA256-ma
 - Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 A8779904... matcher).
 - BESLUTNING (bruger): ingen engangs-migrering — allerede gemte configs beholder deres lagrede vaerdi; den nye standard gaelder nye installationer / configs uden noeglen.
 
+
+### Runde 8: bug hunt — 8 rettelser (2026-12-04)
+
+SCAN: `Process.GetProcesses*` (handle-lækager), `PerformanceCounter`-livscyklus, `DispatcherTimer`/`Dispose`, `File.Replace`-fallbacks, culture-afhængig parsing og statiske caches (thread-safety). `GpuProcessMemory`, `GpuEngineActivity`, `GameVramEvidence`, `LauncherItemLaunchManager`, `DisplayResolutionService`, `MonitorAgentLifecycle` og `PawnIoHelper` blev gennemgået og er korrekte (caches deles korrekt / `finally { Dispose() }` findes).
+
+RETTET:
+1. **`ConfigManager.WriteFileAtomically`** — ingen retry: en kortvarig fillås (antivirus/OneDrive/en læser der lukker) kastede `IOException` ud af `SaveConfig` → ubehandlet i UI-stien og tabte indstillinger. Nu 8 forsøg × 6 ms (samme budget som agentens `MoveWithRetry`), derefter `File.Move(overwrite)` som sidste udvej.
+2. **`LauncherItemsPersistence.WriteAtomically`** — samme mangel, samme fix (items.json ~900 KB gemmes ved hver ændring).
+3. **`AfterburnerProfileController`** — `Process.GetProcessesByName("MSIAfterburner")` blev aldrig disposed (2 steder, ~1 handle pr. profil-skift i en elevated proces); desuden gav et tidligt `return` i loopet en vildledende "administrator rights are required"-fejl når en instans var exited. Ny hjælper `StopAfterburnerInstances(out bool wasRunning)` der altid disposer, springer exits over og kun rapporterer rigtige fejl.
+4. **`MainViewModel.Items`** — `GetProcessesByName` + `break` uden dispose. Nu disposes hele arrayet i `finally`.
+5. **`TestSection.BuildProcessInfo`** — proces-array uden dispose (diagnostiksiden lækkede ved hver åbning). Nu `try/finally`.
+6. **`SystemMonitor.Dispose`** — `_simulationTimer` blev stoppet i `DisableSimulation`, men ikke ved dispose (kunne tikke videre på UI-tråden). Nu `_simulationTimer?.Stop()`.
+7. **`GamePresentationSurface`** — `GetWindowLongW` blev importeret med default `CharSet.Ansi` (marshaller probede først `GetWindowLongWA`). Nu `CharSet.Unicode`, så den rammer eksporten direkte.
+8. **`OverlaySkinBlueprint.GetDouble`** — parsede blueprint-props med **current culture**, mens `Opacity`/`GetDoubleOr` i samme klasse bruger `InvariantCulture`. På da-DK blev `"1.5"` læst som **15** ('.' er tusindtalsseparator) → forkert overlay-geometri. Nu invariant først, lokal som fallback.
+
+VERIFIKATION: build 0 fejl/0 advarsler (to gange, én pr. fix-gruppe), deployet til `C:\IconGrid` (SHA256 `F836467F...` matcher). 8 filer ændret, +171/-67 linjer.
+

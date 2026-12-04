@@ -92,21 +92,37 @@ namespace IconGrid.ViewModels.Launcher
             var tempPath = path + ".tmp";
             File.WriteAllText(tempPath, content);
 
-            try
+            // Retry the same way the monitor agent writes its state files: a freshly written
+            // file can be held for a few milliseconds by antivirus or a sync client, and a
+            // single failed attempt used to escape as an unhandled exception.
+            const int retryCount = 8;
+            const int retryDelayMs = 6;
+            for (var attempt = 0; attempt < retryCount; attempt++)
             {
-                if (File.Exists(path))
+                try
                 {
-                    // Single atomic rename; items.json is ~900 KB and is saved on every item
-                    // change, so copying it on each save was wasteful.
-                    File.Replace(tempPath, path, path + ".bak", ignoreMetadataErrors: true);
+                    if (File.Exists(path))
+                    {
+                        // Single atomic rename; items.json is ~900 KB and is saved on every item
+                        // change, so copying it on each save was wasteful.
+                        File.Replace(tempPath, path, path + ".bak", ignoreMetadataErrors: true);
+                        return;
+                    }
+
+                    File.Move(tempPath, path);
                     return;
                 }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (attempt < retryCount - 1)
+                    {
+                        System.Threading.Thread.Sleep(retryDelayMs);
+                        continue;
+                    }
 
-                File.Move(tempPath, path);
-            }
-            catch
-            {
-                File.Move(tempPath, path, overwrite: true);
+                    File.Move(tempPath, path, overwrite: true);
+                    return;
+                }
             }
         }
 
