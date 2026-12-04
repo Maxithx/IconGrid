@@ -198,6 +198,23 @@ namespace IconGrid.Helpers
             {
                 _window.Left = left;
                 _window.Top = top;
+
+                // The saved position can point at a monitor that no longer exists (screen
+                // unplugged, resolution changed, dock undocked). Restoring it unchanged made
+                // the launcher start up completely off-screen and therefore unreachable.
+                // With the multi-monitor flag off the window is clamped fully inside the
+                // monitor it belongs to (existing behaviour); with the flag on it is only
+                // rescued when it is not touching any monitor, so a deliberate
+                // two-monitor placement survives the restart.
+                if (_viewModel.AllowMultiMonitorDrag)
+                {
+                    EnsureVisibleOnSomeMonitor();
+                }
+                else
+                {
+                    ClampWindowToWorkArea();
+                }
+
                 return;
             }
 
@@ -211,12 +228,56 @@ namespace IconGrid.Helpers
 
         public void ClampWindowToWorkArea()
         {
-            var width = double.IsNaN(_window.ActualWidth) || _window.ActualWidth <= 0 ? _window.Width : _window.ActualWidth;
-            var height = double.IsNaN(_window.ActualHeight) || _window.ActualHeight <= 0 ? _window.Height : _window.ActualHeight;
+            if (!TryGetWindowSize(out var width, out var height))
+                return;
+
             var area = WindowWorkAreaHelper.GetWorkAreaDip(_window);
             var (left, top) = WindowWorkAreaHelper.Clamp(_window.Left, _window.Top, width, height, area);
             _window.Left = left;
             _window.Top = top;
+        }
+
+        /// <summary>
+        /// Pulls the window onto the nearest monitor only when it does not overlap any
+        /// monitor work area at all. Unlike <see cref="ClampWindowToWorkArea"/> this keeps an
+        /// intentional placement that straddles two screens intact.
+        /// </summary>
+        public void EnsureVisibleOnSomeMonitor()
+        {
+            if (!TryGetWindowSize(out var width, out var height))
+                return;
+
+            var left = _window.Left;
+            var top = _window.Top;
+
+            // The work area of the nearest monitor, in the same DIP space as Left/Top.
+            var area = WindowWorkAreaHelper.GetWorkAreaDip(_window);
+
+            var overlapsHorizontally = left < area.Right && left + width > area.Left;
+            var overlapsVertically = top < area.Bottom && top + height > area.Top;
+            if (overlapsHorizontally && overlapsVertically)
+                return;
+
+            var (clampedLeft, clampedTop) = WindowWorkAreaHelper.Clamp(left, top, width, height, area);
+            _window.Left = clampedLeft;
+            _window.Top = clampedTop;
+        }
+
+        /// <summary>
+        /// Current window size in DIP. Prefers the laid-out size and falls back to the
+        /// requested size; returns false while both are unusable (NaN before the first
+        /// measure pass), because a NaN width would poison the clamp math.
+        /// </summary>
+        private bool TryGetWindowSize(out double width, out double height)
+        {
+            width = !double.IsNaN(_window.ActualWidth) && _window.ActualWidth > 0
+                ? _window.ActualWidth
+                : _window.Width;
+            height = !double.IsNaN(_window.ActualHeight) && _window.ActualHeight > 0
+                ? _window.ActualHeight
+                : _window.Height;
+
+            return !double.IsNaN(width) && width > 0 && !double.IsNaN(height) && height > 0;
         }
 
         // ---- Idle hide (manual / auto, no game running) ----

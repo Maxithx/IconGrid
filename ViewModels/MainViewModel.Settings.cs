@@ -18,7 +18,10 @@ namespace IconGrid.ViewModels
             _showScrollButtons = state.ShowScrollButtons;
             _themeState.ApplyConfig(config);
             _startWithWindows = state.StartWithWindows;
-            _startupLaunchMode = StartupLaunchMode.TaskScheduler;
+            // Restore the stored mode instead of hardcoding TaskScheduler: the save path
+            // writes this field back to config, so hardcoding silently rewrote a
+            // configured "Registry" mode on the first settings change.
+            _startupLaunchMode = state.StartupLaunchMode;
             _uiScale = state.UiScale;
             _gamingOverlayUiScale = state.GamingOverlayUiScale <= 0 ? 1.0 : Math.Max(1.0, Math.Min(1.5, state.GamingOverlayUiScale));
             _gamingOverlayBackgroundHeight = state.GamingOverlayBackgroundHeight <= 0 ? GamingOverlayDefaultBackgroundHeight : state.GamingOverlayBackgroundHeight;
@@ -83,6 +86,10 @@ namespace IconGrid.ViewModels
             _launcherHideMode = state.LauncherHideMode;
             _idleAutoHideDelaySeconds = state.IdleAutoHideDelaySeconds;
             _peekActivationMode = state.PeekActivationMode;
+            // Persisted in config since the launcher-drag work; the field used to be
+            // write-only (saved by the ViewModel state but never restored here), so the
+            // "drag across monitors" toggle was silently lost on every restart.
+            _allowMultiMonitorDrag = state.AllowMultiMonitorDrag;
             _gamingOverlayResolutionScales = state.GamingOverlayResolutionScales ?? new Dictionary<string, double>();
             _showDesktopIcon = state.ShowDesktopIcon;
             _showDevOverlay = state.ShowDevOverlay;
@@ -174,6 +181,7 @@ namespace IconGrid.ViewModels
             _launcherHideMode = 0;
             _idleAutoHideDelaySeconds = 2;
             _peekActivationMode = 0;
+            _allowMultiMonitorDrag = false;
             _gamingOverlayResolutionScales = new Dictionary<string, double>();
             _isAlwaysOnTop = false;
             _showScrollButtons = true;
@@ -202,7 +210,7 @@ namespace IconGrid.ViewModels
 
             var state = new MainViewModelSettingsState
             {
-                ContentAreaHeight = _layoutMeasurements.CalculateContentAreaHeight(CurrentItems.Count, IconsPerRow, EffectiveIconScale, _enableContentScroll),
+                ContentAreaHeight = _layoutMeasurements.CalculateContentAreaHeight(CurrentItemCount, IconsPerRow, EffectiveIconScale, _enableContentScroll),
                 IconsPerRow = _iconsPerRow,
                 IconScale = _icon_scale,
                 UiScale = _uiScale,

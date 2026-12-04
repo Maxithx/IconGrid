@@ -18,6 +18,8 @@ namespace IconGrid.Views
         private string _autoHideDelayDescriptionText = string.Empty;
         private string _peekActivationLabelText = "Peek activation";
         private string _peekActivationDescriptionText = string.Empty;
+        private string _multiMonitorDragLabelText = "Drag across monitors";
+        private string _multiMonitorDragDescriptionText = string.Empty;
         private readonly System.Collections.ObjectModel.ObservableCollection<LauncherOption> _launcherHideModeItems = new()
         {
             new("0", "Always visible"),
@@ -102,6 +104,23 @@ namespace IconGrid.Views
         {
             get => _peekActivationDescriptionText;
             private set => SetField(ref _peekActivationDescriptionText, value);
+        }
+
+        /// <summary>
+        /// Label for the multi-monitor drag toggle. When it is off, the launcher is always
+        /// clamped fully inside the monitor it was dragged to; when it is on, the launcher
+        /// may be placed freely and can straddle two monitors.
+        /// </summary>
+        public string MultiMonitorDragLabelText
+        {
+            get => _multiMonitorDragLabelText;
+            private set => SetField(ref _multiMonitorDragLabelText, value);
+        }
+
+        public string MultiMonitorDragDescriptionText
+        {
+            get => _multiMonitorDragDescriptionText;
+            private set => SetField(ref _multiMonitorDragDescriptionText, value);
         }
 
         public System.Collections.ObjectModel.ObservableCollection<LauncherOption> LauncherHideModeItems => _launcherHideModeItems;
@@ -269,6 +288,8 @@ namespace IconGrid.Views
                 AutoHideDelayDescriptionText = "Antal sekunder før launcheren automatisk skjules efter musen forlader vinduet";
                 PeekActivationLabelText = "Peek aktivering";
                 PeekActivationDescriptionText = "Vælg om launcheren skal vises når musen nærmer sig toppen af skærmen, eller kun når der klikkes på den synlige stribe";
+                MultiMonitorDragLabelText = "Tillad træk mellem skærme";
+                MultiMonitorDragDescriptionText = "Slå til hvis launcheren må placeres frit og dele skærmbilledet mellem to skærme. Slået fra holdes launcheren altid helt inde på den skærm den trækkes til";
                 UpdateOptions(_launcherHideModeItems, "Altid synlig", "Manuel skjul", "Auto-skjul");
                 UpdateOptions(_autoHideDelayItems, "1 sekund", "2 sekunder", "3 sekunder", "5 sekunder", "10 sekunder");
                 UpdateOptions(_peekActivationItems, "Ved hover (mus nær topkant)", "Ved klik på striben");
@@ -281,6 +302,8 @@ namespace IconGrid.Views
                 AutoHideDelayDescriptionText = "Number of seconds before the launcher automatically hides after the mouse leaves the window";
                 PeekActivationLabelText = "Peek activation";
                 PeekActivationDescriptionText = "Choose whether the launcher shows when the mouse approaches the top of the screen, or only when clicking the visible strip";
+                MultiMonitorDragLabelText = "Drag across monitors";
+                MultiMonitorDragDescriptionText = "Turn on to let the launcher be placed freely and span two screens. When off, the launcher is always kept fully inside the monitor it is dragged to";
                 UpdateOptions(_launcherHideModeItems, "Always visible", "Manual hide", "Auto-hide");
                 UpdateOptions(_autoHideDelayItems, "1 second", "2 seconds", "3 seconds", "5 seconds", "10 seconds");
                 UpdateOptions(_peekActivationItems, "On hover (mouse near top edge)", "On click on the strip");

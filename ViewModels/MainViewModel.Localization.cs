@@ -357,6 +357,8 @@ namespace IconGrid.ViewModels
         public string HelpLauncherTitle => _localizationState.Get(Language, "HelpLauncherTitle");
         public string HelpLayoutsTitle => _localizationState.Get(Language, "HelpLayoutsTitle");
         public string HelpMonitorTitle => _localizationState.Get(Language, "HelpMonitorTitle");
+        public string HelpMultiMonitorTitle => _localizationState.Get(Language, "HelpMultiMonitorTitle");
+        public string HelpThemeTitle => _localizationState.Get(Language, "HelpThemeTitle");
         public string HelpHardwareTitle => _localizationState.Get(Language, "HelpHardwareTitle");
         public string HelpTroubleshootingTitle => _localizationState.Get(Language, "HelpTroubleshootingTitle");
         public string HelpDragDropText => _localizationState.Get(Language, "HelpDragDrop");
@@ -364,6 +366,8 @@ namespace IconGrid.ViewModels
         public string HelpLayoutsText => _localizationState.Get(Language, "HelpLayouts");
         public string HelpSensorsText => _localizationState.Get(Language, "HelpSensors");
         public string HelpTopBarText => _localizationState.Get(Language, "HelpTopBar");
+        public string HelpMultiMonitorText => _localizationState.Get(Language, "HelpMultiMonitor");
+        public string HelpThemeText => _localizationState.Get(Language, "HelpTheme");
         public string HelpMoreTipsText => _localizationState.Get(Language, "HelpMoreTips");
         public string LayoutTitleText => _localizationState.Get(Language, "LayoutTitle");
         public string LayoutIntroText => _localizationState.Get(Language, "LayoutIntro");
@@ -843,6 +847,8 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(HelpLauncherTitle));
             OnPropertyChanged(nameof(HelpLayoutsTitle));
             OnPropertyChanged(nameof(HelpMonitorTitle));
+            OnPropertyChanged(nameof(HelpMultiMonitorTitle));
+            OnPropertyChanged(nameof(HelpThemeTitle));
             OnPropertyChanged(nameof(HelpHardwareTitle));
             OnPropertyChanged(nameof(HelpTroubleshootingTitle));
             OnPropertyChanged(nameof(HelpDragDropText));
@@ -850,6 +856,8 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(HelpLayoutsText));
             OnPropertyChanged(nameof(HelpSensorsText));
             OnPropertyChanged(nameof(HelpTopBarText));
+            OnPropertyChanged(nameof(HelpMultiMonitorText));
+            OnPropertyChanged(nameof(HelpThemeText));
             OnPropertyChanged(nameof(HelpMoreTipsText));
             OnPropertyChanged(nameof(LayoutTitleText));
             OnPropertyChanged(nameof(LayoutIntroText));
@@ -971,6 +979,10 @@ namespace IconGrid.ViewModels
         {
             var pawnIoTextsChanged = _localizationState.ApplyLanguage(Language);
             NotifyLocalizationPropertiesChanged();
+
+            // The Help page is a list of cards (one per settings page). Re-localize them in
+            // place on every language switch so the expanded/collapsed state survives.
+            RefreshHelpTopics();
 
             if (pawnIoTextsChanged)
             {

@@ -97,6 +97,7 @@ namespace IconGrid.ViewModels.Settings
                 config.LauncherHideMode = state.LauncherHideMode;
                 config.IdleAutoHideDelaySeconds = state.IdleAutoHideDelaySeconds;
                 config.PeekActivationMode = state.PeekActivationMode;
+                config.AllowMultiMonitorDrag = state.AllowMultiMonitorDrag;
                 config.GamingOverlayResolutionScales = state.GamingOverlayResolutionScales;
                 config.WindowAnimationDurationMs = state.WindowAnimationDurationMs;
                 config.FpsTarget = state.FpsTarget ?? new FpsTargetConfig();

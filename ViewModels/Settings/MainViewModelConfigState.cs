@@ -99,15 +99,15 @@ namespace IconGrid.ViewModels.Settings
             return new MainViewModelConfigState
             {
                 IconsPerRow = config.IconsPerRow < 4 ? 4 : config.IconsPerRow,
-                IconScale = Math.Max(0.82, config.IconScale),
+                IconScale = NormalizeRange(config.IconScale, 0.82, 1.5, 1.0),
                 IsAlwaysOnTop = config.IsAlwaysOnTop,
                 ShowScrollButtons = config.ShowScrollButtons,
                 StartWithWindows = config.StartWithWindows,
                 StartupLaunchMode = config.StartupLaunchMode,
-                UiScale = config.UiScale <= 0 ? 1.0 : Math.Max(0.8, Math.Min(1.0, config.UiScale)),
-                GamingOverlayUiScale = config.GamingOverlayUiScale <= 0 ? 1.0 : Math.Max(1.0, Math.Min(1.5, config.GamingOverlayUiScale)),
+                UiScale = NormalizeRange(config.UiScale, 0.8, 1.0, 1.0),
+                GamingOverlayUiScale = NormalizeRange(config.GamingOverlayUiScale, 1.0, 1.5, 1.0),
                 GamingOverlayBackgroundHeight = NormalizeOverlayBackgroundHeight(config.GamingOverlayBackgroundHeight),
-                GamingOverlayFpsResponsiveness = config.GamingOverlayFpsResponsiveness <= 0 ? 0.78 : Math.Max(0.15, Math.Min(0.95, config.GamingOverlayFpsResponsiveness)),
+                GamingOverlayFpsResponsiveness = NormalizeRange(config.GamingOverlayFpsResponsiveness, 0.15, 0.95, 0.78),
                 GamingOverlayTransparentBackground = config.GamingOverlayTransparentBackground,
                 GamingOverlayAutoTransparentBackground = config.GamingOverlayAutoTransparentBackground,
                 GamingOverlayTextColor = string.IsNullOrWhiteSpace(config.GamingOverlayTextColor) ? "#FFFFFF" : config.GamingOverlayTextColor,
@@ -143,19 +143,19 @@ namespace IconGrid.ViewModels.Settings
                 GpuHotspotAlarmThresholdC = config.GpuHotspotAlarmThresholdC,
                 ShowDesktopIcon = config.ShowDesktopIcon,
                 ShowDevOverlay = config.ShowDevOverlay,
-                IconRowSpacing = config.IconRowSpacing,
+                IconRowSpacing = NormalizeRange(config.IconRowSpacing, -50, 50, 0),
                 LastRowPaddingAdjust = Math.Max(-20, Math.Min(20, config.LastRowPaddingAdjust)),
                 CarouselVisibleIcons = Math.Max(1, Math.Min(12, config.CarouselVisibleIcons)),
                 EnableSlideUpAnimation = config.EnableSlideUpAnimation,
                 EnableContentScroll = config.EnableContentScroll,
                 IconViewMode = string.Equals(config.IconViewMode, "Carousel", StringComparison.OrdinalIgnoreCase) ? "Carousel" : "Grid",
                 RestoreGameResolutionAfterExit = config.RestoreGameResolutionAfterExit,
-                LauncherHideMode = config.LauncherHideMode,
+                LauncherHideMode = Math.Clamp(config.LauncherHideMode, 0, 3),
                 IdleAutoHideDelaySeconds = Math.Max(1, Math.Min(10, config.IdleAutoHideDelaySeconds)),
                 PeekActivationMode = config.PeekActivationMode == 1 ? 1 : 0,
                 AllowMultiMonitorDrag = config.AllowMultiMonitorDrag,
                 GamingOverlayResolutionScales = config.GamingOverlayResolutionScales ?? new Dictionary<string, double>(),
-                WindowAnimationDurationMs = config.WindowAnimationDurationMs,
+                WindowAnimationDurationMs = Math.Clamp(config.WindowAnimationDurationMs, 0, 1000),
                 FpsTarget = config.FpsTarget ?? new FpsTargetConfig(),
                 Language = string.IsNullOrWhiteSpace(config.Language) ? "da" : config.Language,
                 WindowLeft = config.WindowLeft,
@@ -167,24 +167,24 @@ namespace IconGrid.ViewModels.Settings
                 SettingsWindowIsMaximized = config.SettingsWindowIsMaximized,
                 GamingOverlayWindowLeft = config.GamingOverlayWindowLeft,
                 GamingOverlayWindowTop = config.GamingOverlayWindowTop,
-                MonitorPingToNetGap = config.MonitorPingToNetGap,
-                MonitorNetToDownloadGap = config.MonitorNetToDownloadGap,
-                MonitorDownloadToUploadGap = config.MonitorDownloadToUploadGap,
-                MonitorUploadToCpuGap = config.MonitorUploadToCpuGap,
-                MonitorCpuToGpuGap = config.MonitorCpuToGpuGap,
+                MonitorPingToNetGap = NormalizeRange(config.MonitorPingToNetGap, -20, 30, 4),
+                MonitorNetToDownloadGap = NormalizeRange(config.MonitorNetToDownloadGap, -20, 30, 4),
+                MonitorDownloadToUploadGap = NormalizeRange(config.MonitorDownloadToUploadGap, -20, 30, 4),
+                MonitorUploadToCpuGap = NormalizeRange(config.MonitorUploadToCpuGap, -20, 30, 4),
+                MonitorCpuToGpuGap = NormalizeRange(config.MonitorCpuToGpuGap, -20, 30, 4),
                 MonitorDivider0Visible = config.MonitorDivider0Visible,
                 MonitorDivider1Visible = config.MonitorDivider1Visible,
                 MonitorDivider2Visible = config.MonitorDivider2Visible,
                 MonitorDivider3Visible = config.MonitorDivider3Visible,
-                MonitorDividerGap = config.MonitorDividerGap,
-                MonitorCpuBarGap = config.MonitorCpuBarGap,
-                MonitorGpuBarGap = config.MonitorGpuBarGap,
-                MonitorDownloadLabelToValueGap = config.MonitorDownloadLabelToValueGap,
-                MonitorUploadLabelToValueGap = config.MonitorUploadLabelToValueGap,
-                MonitorDownloadValueToUnitGap = config.MonitorDownloadValueToUnitGap,
-                MonitorUploadValueToUnitGap = config.MonitorUploadValueToUnitGap,
-                MonitorDownloadValueWidth = config.MonitorDownloadValueWidth,
-                MonitorUploadValueWidth = config.MonitorUploadValueWidth,
+                MonitorDividerGap = NormalizeRange(config.MonitorDividerGap, 0, 30, 16),
+                MonitorCpuBarGap = NormalizeRange(config.MonitorCpuBarGap, 0, 30, 8),
+                MonitorGpuBarGap = NormalizeRange(config.MonitorGpuBarGap, 0, 30, 8),
+                MonitorDownloadLabelToValueGap = NormalizeRange(config.MonitorDownloadLabelToValueGap, 0, 30, 4),
+                MonitorUploadLabelToValueGap = NormalizeRange(config.MonitorUploadLabelToValueGap, 0, 30, 4),
+                MonitorDownloadValueToUnitGap = NormalizeRange(config.MonitorDownloadValueToUnitGap, 0, 30, 4),
+                MonitorUploadValueToUnitGap = NormalizeRange(config.MonitorUploadValueToUnitGap, 0, 30, 4),
+                MonitorDownloadValueWidth = NormalizeRange(config.MonitorDownloadValueWidth, 0, 120, 20),
+                MonitorUploadValueWidth = NormalizeRange(config.MonitorUploadValueWidth, 0, 120, 20),
                 // Ping target: whitelist to known values. Unknown / missing -> "Auto".
                 MonitorPingTargetMode = NormalizePingMode(config.MonitorPingTargetMode),
                 MonitorPingCustomTarget = config.MonitorPingCustomTarget ?? ""
@@ -192,13 +192,29 @@ namespace IconGrid.ViewModels.Settings
         }
 
         /// <summary>
-        /// Guards the persisted gaming overlay background height. 44 px is the design
+        /// Guards the persisted gaming overlay background height. 20 px is the design
         /// default; values outside 20-120 px (0 from an old/hand-edited config, or
         /// absurd values) fall back to the default so the overlay bar stays visible.
+        /// NaN is caught explicitly: every comparison against NaN is false, so a bare
+        /// range check would let NaN through into the overlay window height.
         /// </summary>
         private static double NormalizeOverlayBackgroundHeight(double raw)
         {
-            return raw < 20 || raw > 120 ? 44 : raw;
+            return NormalizeRange(raw, 20, 120, MainViewModel.GamingOverlayDefaultBackgroundHeight);
+        }
+
+        /// <summary>
+        /// Clamps a persisted number to the range its runtime setter accepts.
+        /// NaN and the infinities fall back to <paramref name="fallback"/>: a NaN that
+        /// reaches the layout math turns into a NaN window/Thickness size, which makes
+        /// WPF throw during measure/arrange.
+        /// </summary>
+        private static double NormalizeRange(double raw, double min, double max, double fallback)
+        {
+            if (double.IsNaN(raw) || double.IsInfinity(raw))
+                return fallback;
+
+            return Math.Max(min, Math.Min(max, raw));
         }
 
         private static string NormalizePingMode(string? raw)

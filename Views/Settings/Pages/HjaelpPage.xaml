@@ -7,6 +7,14 @@
              xmlns:views="clr-namespace:IconGrid.Views"
              mc:Ignorable="d"
              Background="Transparent">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- Reuses the hero-expander card from the Hardware page so both pages look identical. -->
+                <ResourceDictionary Source="/Views/Settings/Pages/HardwarePageResources.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
     <ScrollViewer Margin="12"
                   VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled"
@@ -26,74 +34,105 @@
             </StackPanel>
         </views:TemplatePage.HeroContent>
         <views:TemplatePage.CardsContent>
-            <StackPanel>
-                <Border Style="{StaticResource StartsideSectionCardStyle}"
-                        helpers:DevInspector.Metadata="Shortcuts and tabs help card → Views/HjaelpPage.xaml">
-                    <StackPanel>
-                        <TextBlock Text="{Binding HelpShortcutsTitle}"
-                                   Style="{StaticResource TemplateCardTitleStyle}" />
-                        <TextBlock Text="{Binding HelpDragDropText}"
-                                   Margin="0,8,0,0"
-                                   Style="{StaticResource TemplateHeroBodyStyle}"
-                                   LineHeight="20" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource StartsideSectionCardStyle}"
-                        helpers:DevInspector.Metadata="Launcher help card → Views/HjaelpPage.xaml">
-                    <StackPanel>
-                        <TextBlock Text="{Binding HelpLauncherTitle}"
-                                   Style="{StaticResource TemplateCardTitleStyle}" />
-                        <TextBlock Text="{Binding HelpLauncherText}"
-                                   Margin="0,8,0,0"
-                                   Style="{StaticResource TemplateHeroBodyStyle}"
-                                   LineHeight="20" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource StartsideSectionCardStyle}"
-                        helpers:DevInspector.Metadata="Layout help card → Views/HjaelpPage.xaml">
-                    <StackPanel>
-                        <TextBlock Text="{Binding HelpLayoutsTitle}"
-                                   Style="{StaticResource TemplateCardTitleStyle}" />
-                        <TextBlock Text="{Binding HelpLayoutsText}"
-                                   Margin="0,8,0,0"
-                                   Style="{StaticResource TemplateHeroBodyStyle}"
-                                   LineHeight="20" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource StartsideSectionCardStyle}"
-                        helpers:DevInspector.Metadata="Monitor and overlay help card → Views/HjaelpPage.xaml">
-                    <StackPanel>
-                        <TextBlock Text="{Binding HelpMonitorTitle}"
-                                   Style="{StaticResource TemplateCardTitleStyle}" />
-                        <TextBlock Text="{Binding HelpTopBarText}"
-                                   Margin="0,8,0,0"
-                                   Style="{StaticResource TemplateHeroBodyStyle}"
-                                   LineHeight="20" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource StartsideSectionCardStyle}"
-                        helpers:DevInspector.Metadata="Hardware and GPU help card → Views/HjaelpPage.xaml">
-                    <StackPanel>
-                        <TextBlock Text="{Binding HelpHardwareTitle}"
-                                   Style="{StaticResource TemplateCardTitleStyle}" />
-                        <TextBlock Text="{Binding HelpSensorsText}"
-                                   Margin="0,8,0,0"
-                                   Style="{StaticResource TemplateHeroBodyStyle}"
-                                   LineHeight="20" />
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource StartsideSectionCardStyle}"
-                        helpers:DevInspector.Metadata="Troubleshooting help card → Views/HjaelpPage.xaml">
-                    <StackPanel>
-                        <TextBlock Text="{Binding HelpTroubleshootingTitle}"
-                                   Style="{StaticResource TemplateCardTitleStyle}" />
-                        <TextBlock Text="{Binding HelpMoreTipsText}"
-                                   Margin="0,8,0,0"
-                                   Style="{StaticResource TemplateHeroBodyStyle}"
-                                   LineHeight="20" />
-                    </StackPanel>
-                </Border>
-            </StackPanel>
+            <!-- One expandable hero card per settings page. Items come from
+                 MainViewModel.HelpTopics, so adding a section means one localization entry
+                 plus one topic definition.
+                 The template lives here (inside TemplatePage) because TemplateGuidelines.xaml
+                 - the dictionary that defines TemplateCardTitleStyle and friends - is merged
+                 into TemplatePage, not into the app. DynamicResource is used inside the
+                 template because a deferred template content is resolved later than the
+                 page's resource dictionaries. -->
+            <ItemsControl ItemsSource="{Binding HelpTopics}"
+                          helpers:DevInspector.Metadata="Help topic list → Views/HjaelpPage.xaml">
+                <ItemsControl.Resources>
+                    <DataTemplate x:Key="HelpTopicCardTemplate">
+                        <Border Style="{DynamicResource StartsideSectionCardStyle}"
+                                helpers:DevInspector.Metadata="Help topic hero card → Views/HjaelpPage.xaml">
+                            <Expander Style="{DynamicResource HardwareHeroExpanderStyle}"
+                                      IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
+                                <Expander.Header>
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding Title}"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{Binding DataContext.TopBarForeground, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       Style="{DynamicResource TemplateCardTitleStyle}" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="&#xE70D;"
+                                                       FontFamily="Segoe Fluent Icons"
+                                                       FontSize="18"
+                                                       Margin="24,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{Binding DataContext.TopBarForeground, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       RenderTransformOrigin="0.5,0.5">
+                                                <TextBlock.RenderTransform>
+                                                    <RotateTransform Angle="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}, Converter={StaticResource HardwareExpanderAngleConverter}}" />
+                                                </TextBlock.RenderTransform>
+                                            </TextBlock>
+                                        </Grid>
+                                        <TextBlock Margin="0,6,24,0"
+                                                   Text="{Binding Summary}"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                   Style="{DynamicResource TemplateSmallTextStyle}" />
+                                    </StackPanel>
+                                </Expander.Header>
+                                <Expander.Content>
+                                    <StackPanel>
+                                        <TextBlock Margin="0,14,24,2"
+                                                   Text="{Binding Body}"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                   Style="{DynamicResource TemplateHeroBodyStyle}"
+                                                   LineHeight="20" />
+                                        <!-- Optional screenshots. Empty for most cards, so nothing
+                                             renders; the Startside card shows the launcher
+                                             expanded and collapsed. -->
+                                        <ItemsControl ItemsSource="{Binding Images}"
+                                                      Margin="0,12,24,0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,0,0,14">
+                                                        <Border HorizontalAlignment="Left"
+                                                                CornerRadius="8"
+                                                                ClipToBounds="True"
+                                                                BorderThickness="1"
+                                                                BorderBrush="{Binding DataContext.SettingsCardBorderBrush, RelativeSource={RelativeSource AncestorType=Window}}">
+                                                            <Image Source="{Binding Source}"
+                                                                   MaxWidth="520"
+                                                                   Stretch="Uniform"
+                                                                   SnapsToDevicePixels="True"
+                                                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                                                        </Border>
+                                                        <TextBlock Margin="0,6,0,0"
+                                                                   Text="{Binding Caption}"
+                                                                   TextWrapping="Wrap"
+                                                                   Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                   Style="{DynamicResource TemplateSmallTextStyle}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Expander.Content>
+                            </Expander>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.Resources>
+                <ItemsControl.ItemTemplate>
+                    <StaticResource ResourceKey="HelpTopicCardTemplate" />
+                </ItemsControl.ItemTemplate>
+                <ItemsControl.ItemContainerStyle>
+                    <Style TargetType="ContentPresenter">
+                        <Setter Property="Margin" Value="0,0,0,12" />
+                    </Style>
+                </ItemsControl.ItemContainerStyle>
+            </ItemsControl>
         </views:TemplatePage.CardsContent>
         </views:TemplatePage>
     </ScrollViewer>

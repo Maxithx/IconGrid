@@ -407,9 +407,34 @@ namespace IconGrid.ViewModels
             }
         }
 
-    public double ContentAreaHeight => _layoutMeasurements.CalculateContentAreaHeight(CurrentItems.Count, IconsPerRow, EffectiveIconScale, _enableContentScroll);
+        /// <summary>
+        /// Number of items in the selected tab, without building a throw-away
+        /// <see cref="ObservableCollection{T}"/> like <see cref="CurrentItems"/> does.
+        /// The layout properties below are re-read by bindings on every measure pass, so
+        /// they must not allocate a copy of the item list each time.
+        /// </summary>
+        public int CurrentItemCount
+        {
+            get
+            {
+                var tab = SelectedTab;
+                if (string.IsNullOrWhiteSpace(tab))
+                    return 0;
+
+                var count = 0;
+                foreach (var item in Items)
+                {
+                    if (string.Equals(item.Category, tab, StringComparison.OrdinalIgnoreCase))
+                        count++;
+                }
+
+                return count;
+            }
+        }
+
+    public double ContentAreaHeight => _layoutMeasurements.CalculateContentAreaHeight(CurrentItemCount, IconsPerRow, EffectiveIconScale, _enableContentScroll);
     public double ContentAreaMaxHeight => _layoutMeasurements.ContentAreaMaxHeight;
-    public double ContentHostHeight => _layoutMeasurements.ContentHostHeight(IsOverlayOpen, CurrentItems.Count, IconsPerRow, EffectiveIconScale, _enableContentScroll);
+    public double ContentHostHeight => _layoutMeasurements.ContentHostHeight(IsOverlayOpen, CurrentItemCount, IconsPerRow, EffectiveIconScale, _enableContentScroll);
         public int IconsPerRow
         {
             get => _iconsPerRow;
@@ -441,7 +466,7 @@ namespace IconGrid.ViewModels
             get => _icon_scale;
             set
             {
-                var clamped = Math.Max(0.82, value);
+                var clamped = ClampRange(value, 0.82, 1.5, 1.0);
                 if (SetField(ref _icon_scale, clamped))
                 {
                     SaveSettingsToConfig();
@@ -455,14 +480,15 @@ namespace IconGrid.ViewModels
         }
 
         /// <summary>
-        /// Overall UI scale (shrinks/expands whole UI). Clamped between 0.8 and 1.2.
+        /// Overall UI scale (shrinks/expands whole UI). Clamped between 0.8 and 1.0,
+        /// matching the slider range in the settings UI.
         /// </summary>
         public double UiScale
         {
             get => _uiScale;
             set
             {
-                var clamped = Math.Max(0.8, Math.Min(1.0, value));
+                var clamped = ClampRange(value, 0.8, 1.0, 1.0);
                 if (SetField(ref _uiScale, clamped))
                 {
                     SaveSettingsToConfig();
@@ -483,7 +509,7 @@ namespace IconGrid.ViewModels
             get => _gamingOverlayUiScale;
             set
             {
-                var clamped = Math.Max(1.0, Math.Min(1.5, value));
+                var clamped = ClampRange(value, 1.0, 1.5, 1.0);
                 if (SetField(ref _gamingOverlayUiScale, clamped))
                 {
                     SaveSettingsToConfig();
@@ -505,7 +531,11 @@ namespace IconGrid.ViewModels
             get => _gamingOverlayBackgroundHeight;
             set
             {
-                var clamped = Math.Max(GamingOverlayMinBackgroundHeight, Math.Min(GamingOverlayMaxBackgroundHeight, value));
+                var clamped = ClampRange(
+                    value,
+                    GamingOverlayMinBackgroundHeight,
+                    GamingOverlayMaxBackgroundHeight,
+                    GamingOverlayDefaultBackgroundHeight);
                 if (SetField(ref _gamingOverlayBackgroundHeight, clamped))
                 {
                     SaveSettingsToConfig();
@@ -520,7 +550,7 @@ namespace IconGrid.ViewModels
             get => _gamingOverlayFpsResponsiveness;
             set
             {
-                var clamped = Math.Max(0.15, Math.Min(1.0, value));
+                var clamped = ClampRange(value, 0.15, 1.0, 1.0);
                 if (SetField(ref _gamingOverlayFpsResponsiveness, clamped))
                 {
                     SaveSettingsToConfig();
@@ -1458,24 +1488,28 @@ namespace IconGrid.ViewModels
                 if (defaults == null)
                     return false;
 
-                _monitorPingToNetGap = defaults.MonitorPingToNetGap;
-                _monitorNetToDownloadGap = defaults.MonitorNetToDownloadGap;
-                _monitorDownloadToUploadGap = defaults.MonitorDownloadToUploadGap;
-                _monitorUploadToCpuGap = defaults.MonitorUploadToCpuGap;
-                _monitorCpuToGpuGap = defaults.MonitorCpuToGpuGap;
+                // Clamp through the same ranges the setters use. The snapshot lives in
+                // config.json, so a hand-edited or half-written blob must not be able to
+                // push NaN/absurd gaps into the monitor row (NaN inside a Thickness makes
+                // WPF throw during arrange).
+                _monitorPingToNetGap = ClampRange(defaults.MonitorPingToNetGap, -20, 30, 4);
+                _monitorNetToDownloadGap = ClampRange(defaults.MonitorNetToDownloadGap, -20, 30, 4);
+                _monitorDownloadToUploadGap = ClampRange(defaults.MonitorDownloadToUploadGap, -20, 30, 4);
+                _monitorUploadToCpuGap = ClampRange(defaults.MonitorUploadToCpuGap, -20, 30, 4);
+                _monitorCpuToGpuGap = ClampRange(defaults.MonitorCpuToGpuGap, -20, 30, 4);
                 _monitorDivider0Visible = defaults.MonitorDivider0Visible;
                 _monitorDivider1Visible = defaults.MonitorDivider1Visible;
                 _monitorDivider2Visible = defaults.MonitorDivider2Visible;
                 _monitorDivider3Visible = defaults.MonitorDivider3Visible;
-                _monitorDividerGap = defaults.MonitorDividerGap;
-                _monitorCpuBarGap = defaults.MonitorCpuBarGap;
-                _monitorGpuBarGap = defaults.MonitorGpuBarGap;
-                _monitorDownloadLabelToValueGap = defaults.MonitorDownloadLabelToValueGap;
-                _monitorUploadLabelToValueGap = defaults.MonitorUploadLabelToValueGap;
-                _monitorDownloadValueToUnitGap = defaults.MonitorDownloadValueToUnitGap;
-                _monitorUploadValueToUnitGap = defaults.MonitorUploadValueToUnitGap;
-                _monitorDownloadValueWidth = defaults.MonitorDownloadValueWidth;
-                _monitorUploadValueWidth = defaults.MonitorUploadValueWidth;
+                _monitorDividerGap = ClampRange(defaults.MonitorDividerGap, 0, 30, 16);
+                _monitorCpuBarGap = ClampRange(defaults.MonitorCpuBarGap, 0, 30, 8);
+                _monitorGpuBarGap = ClampRange(defaults.MonitorGpuBarGap, 0, 30, 8);
+                _monitorDownloadLabelToValueGap = ClampRange(defaults.MonitorDownloadLabelToValueGap, 0, 30, 4);
+                _monitorUploadLabelToValueGap = ClampRange(defaults.MonitorUploadLabelToValueGap, 0, 30, 4);
+                _monitorDownloadValueToUnitGap = ClampRange(defaults.MonitorDownloadValueToUnitGap, 0, 30, 4);
+                _monitorUploadValueToUnitGap = ClampRange(defaults.MonitorUploadValueToUnitGap, 0, 30, 4);
+                _monitorDownloadValueWidth = ClampRange(defaults.MonitorDownloadValueWidth, 0, 120, 20);
+                _monitorUploadValueWidth = ClampRange(defaults.MonitorUploadValueWidth, 0, 120, 20);
 
                 // Only applied when the saved snapshot contains it, so older snapshots do
                 // not overwrite the user's current overlay background height.
@@ -1937,6 +1971,19 @@ namespace IconGrid.ViewModels
             field = value;
             OnPropertyChanged(propertyName);
             return true;
+        }
+
+        /// <summary>
+        /// Clamps a value to the range a setter accepts. NaN and the infinities fall back
+        /// to <paramref name="fallback"/> so they can never reach the layout math (a NaN
+        /// window or Thickness size makes WPF throw during measure/arrange).
+        /// </summary>
+        private static double ClampRange(double value, double min, double max, double fallback)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+                return fallback;
+
+            return Math.Max(min, Math.Min(max, value));
         }
 
         protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)

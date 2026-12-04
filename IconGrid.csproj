@@ -51,6 +51,9 @@
     <!-- Vendor logos are embedded in IconGrid.dll so the Hardware page never
          has to open separate image files on disk. -->
     <Resource Include="Assets\Hw-logo\**\*" />
+    <!-- Help page screenshots, embedded for the same reason: the Help page must
+         render even if the deploy folder only contains the exe and its DLLs. -->
+    <Resource Include="Assets\helppage\**\*" />
   </ItemGroup>
 
   <ItemGroup>

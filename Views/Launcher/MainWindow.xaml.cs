@@ -148,6 +148,13 @@ namespace IconGrid.Views.Launcher
             _viewModel.GameExited += OnGameExited;
             _viewModel.ShowGamingOverlayRequested += OnShowGamingOverlayRequested;
             _gamingOverlayWindowCoordinator.OverlayClosed += OnGamingOverlayClosed;
+
+            // Monitor hot-plug / resolution / scaling changes: the launcher must not stay on a
+            // screen that no longer exists (dock undocked, second monitor unplugged). Re-apply
+            // the work-area rules above instead of waiting for the next restart.
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
+            Closed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
+
             _monitorPollingController.Start();
             _pawnIoWarningController.Update();
             LogTrace($"MainWindow created. Elevated={IsCurrentProcessElevated()}");
@@ -231,6 +238,37 @@ namespace IconGrid.Views.Launcher
         private void ClampWindowToWorkArea()
         {
             _windowModeController?.ClampWindowToWorkArea();
+        }
+
+        /// <summary>
+        /// Raised by Windows on display hot-plug, resolution change and scaling change. The
+        /// launcher may now sit on a monitor that no longer exists, so the position is
+        /// re-validated: fully clamped inside a screen when multi-monitor dragging is off,
+        /// otherwise only rescued when it no longer touches any screen.
+        /// </summary>
+        private void SystemEvents_DisplaySettingsChanged(object? sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    LogTrace("[Launcher] Display settings changed; re-validating window position.");
+                    _viewModel.NotifyWorkAreaChanged();
+
+                    if (_viewModel.AllowMultiMonitorDrag)
+                    {
+                        _windowModeController?.EnsureVisibleOnSomeMonitor();
+                    }
+                    else
+                    {
+                        _windowModeController?.ClampWindowToWorkArea();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogTrace($"[Launcher] Display-settings reposition failed: {ex.Message}");
+                }
+            }), DispatcherPriority.Background);
         }
 
         private void LogTrace(string message)

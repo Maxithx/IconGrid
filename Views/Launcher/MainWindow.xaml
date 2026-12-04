@@ -595,10 +595,26 @@
                 </Grid.RowDefinitions>
 
                 <Border x:Name="TopBarBackground" 
-                        Grid.Row="0" Grid.RowSpan="2" 
-                        Background="{Binding DataContext.TopBarBackground, RelativeSource={RelativeSource AncestorType=Window}}" 
-                        CornerRadius="8,8,0,0"
-                        Margin="0" />
+                        Grid.Row="0" Grid.RowSpan="2">
+
+                    <!-- Expanded: the bar continues into the icon area, so its bottom stays
+                         square (8,8,0,0). Collapsed: this border IS the bottom edge of the
+                         window, so it takes the same 6 px bottom radius as the frame -
+                         otherwise the square background paints over the rounded frame and
+                         the bottom corners look square next to the rounded top corners. -->
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background"
+                                    Value="{Binding DataContext.TopBarBackground, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <Setter Property="CornerRadius" Value="8,8,0,0" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsIconPanelExpanded}" Value="False">
+                                    <Setter Property="CornerRadius" Value="8,8,6,6" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
 
                 <controls:LauncherTopBar x:Name="TopBarGrid"
                                          Grid.Row="0"
@@ -610,14 +626,21 @@
                 <Border x:Name="TabsBorder" Grid.Row="1" Background="Transparent"
                         CornerRadius="0"
                         Padding="8,6"
-                        BorderBrush="{StaticResource BorderLight}"
-                        BorderThickness="0,0,0,1"
                         Margin="0">
                     <Border.Style>
                         <Style TargetType="Border">
+                            <!-- BorderBrush and BorderThickness live in the style: a local value would win
+                                 over the triggers, which made the dark-theme divider colour a no-op. -->
+                            <Setter Property="BorderBrush" Value="{StaticResource BorderLight}" />
+                            <Setter Property="BorderThickness" Value="0,0,0,1" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding DataContext.IsDarkTheme, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                                     <Setter Property="BorderBrush" Value="{StaticResource BorderDark}" />
+                                </DataTrigger>
+                                <!-- Collapsed: no icon area below, so this 1 px divider would otherwise
+                                     draw a straight line across the rounded bottom corners. -->
+                                <DataTrigger Binding="{Binding IsIconPanelExpanded}" Value="False">
+                                    <Setter Property="BorderThickness" Value="0" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>

@@ -4219,3 +4219,231 @@ Build 0 fejl/0 advarsler; deployet til `C:\IconGrid`; agenten starter korrekt (`
 
 Status for agent-filen: 3.501 → 1.099 linjer over to runder (18+19), fordelt på 6 partials + `FpsState.cs`.
 
+
+## Bug hunt runde 20: MainViewModel.cs (2.123 linjer) (2026-12-04)
+
+Gennemgået hele `MainViewModel.cs` + `MainViewModel.Settings.cs` + `MainViewModelSettingsPersistence.cs` + `MainViewModelConfigState.cs` (den persistente settings-pipeline). Fund og rettelser:
+
+### Rigtige fejl (rettet)
+1. **`AllowMultiMonitorDrag` var død** — indstillingen blev læst ind i `MainViewModelConfigState` og lagt i `MainViewModelSettingsState`, men (a) `MainViewModelSettingsPersistence.Save` skrev den aldrig til `ConfigModel`, og (b) `ApplyConfig` satte aldrig feltet. Resultat: "træk på tværs af skærme" blev nulstillet ved hver genstart. Rettet i 3 steder + reset til false i `ApplyDefaultSettingsState`.
+2. **`StartupLaunchMode` blev hardcodet** til `TaskScheduler` i `ApplyConfig`, og da save-stien skriver feltet tilbage til config, blev en gemt `Registry`-tilstand stille overskrevet ved første ændring. Nu læses `state.StartupLaunchMode`.
+3. **Overlay-højde-fallback var 44 px** (gammel design-default) i `NormalizeOverlayBackgroundHeight`, mens den dokumenterede default er 20 px. En 0/ugyldig værdi i config gav altså en 44 px bar.
+4. **`IconScale` havde ingen øvre grænse** ved load (`Math.Max(0.82, ...)`): en stor værdi i config gav kæmpe fliser/vindue. Nu 0.82–1.5 (samme som slideren).
+
+### Hardening (rettet)
+5. **NaN/range-normalisering ét sted**: ny `NormalizeRange(raw, min, max, fallback)` i `MainViewModelConfigState` bruges nu for `IconScale`, `UiScale`, `GamingOverlayUiScale`, `GamingOverlayFpsResponsiveness`, `IconRowSpacing`, alle 18 monitor-row-gaps/bredder, `WindowAnimationDurationMs` og `LauncherHideMode`. Grund: `raw < 20 || raw > 120` og `raw <= 0` er **altid false for NaN**, så NaN slap igennem til layout-matematikken — og NaN i `Window.Width`/`Thickness` kaster i WPF measure/arrange.
+6. **`TryApplySavedMonitorLayoutDefaults`** skrev rå JSON-værdier direkte i felterne (uden om setternes clamps). Clampes nu med ny `MainViewModel.ClampRange(...)`.
+7. **`IconScale`/`UiScale`/`GamingOverlayUiScale`/`GamingOverlayBackgroundHeight`/`GamingOverlayFpsResponsiveness`-setterne** bruger nu `ClampRange`, så NaN ikke kan sendes videre fra UI-laget. `UiScale`-doc-kommentaren sagde 0.8–1.2, men slider og clamp er 0.8–1.0 → rettet.
+
+### Performance (rettet)
+8. **`CurrentItems` allokerede en ny `ObservableCollection` (fuld kopi) ved HVER læsning** — og `CurrentItems.Count` blev brugt i `ContentAreaHeight`, `ContentHostHeight` og `SaveSettingsToConfig`, dvs. i bindings der gen-evalueres ved hver layout-pass. Ny allokeringsfri `CurrentItemCount` bruges nu i layout-matematikken; `CurrentItems` er uændret til XAML-bindingen (`LauncherGrid.xaml`).
+
+### Systematisk verifikation (ny rutine, værd at gentage)
+- Alle **103** properties i `MainViewModelSettingsState` skrives nu til config (0 manglende).
+- Alle **89** properties i `MainViewModelConfigState` anvendes nu i `ApplyConfig` (0 manglende).
+- Den slags "write-only indstilling"-fejl som `AllowMultiMonitorDrag` kan altså ikke længere snige sig ind uden at blive fanget af denne kontrol.
+
+### Bevidst IKKE ændret (observationer)
+- `FixedContentWidth` (720) er reelt død kode — sættes aldrig.
+- `GamingOverlayShowHorizontalBars` / `ShowVerticalBars` / `SimulateTelemetry` er Skin Studio-editorstate og persisteres ikke (acceptabelt: preview-tilstand).
+- `SelectedTab` gemmes ikke; appen starter altid på "Games" (`LauncherTabsState(_config.TabNames, "Games")`).
+- `ApplyDefaultSettingsState` nulstiller ikke monitor-row-layout (har sin egen "gemte standarder"-knap).
+
+Build 0 fejl/0 advarsler; deployet; app + agent kører (`Hardware monitor agent started`, `Snapshot:`-linjer).
+
+
+## Runde 21: multi-monitor-support gjort færdig og synlig (2026-12-04)
+
+Baggrund: `AllowMultiMonitorDrag` fandtes kun som kodeflag i `MainWindow.xaml.cs` (clamp efter `DragMove`), havde **ingen UI-kontrol** og blev hverken gemt eller gendannet (se runde 20, bug 1). Brugeren med én skærm har derfor aldrig set den. Nu er multi-monitor gjort til en rigtig, brugbar funktion.
+
+### 1. UI-kontrol (ny)
+- **Placering:** Indstillinger → **Hjem/Start** → kortet **"Launcher synlighed"** → nederst: **"Tillad træk mellem skærme"** med beskrivelse og toggle.
+- `Views/Settings/Pages/StartsidePage.xaml`: toggle-row bundet til `DataContext.AllowMultiMonitorDrag` via `RelativeSource AncestorType=Window` (samme mønster som `SettingsSubtextForeground`).
+- `StartsidePage.xaml.cs`: nye `MultiMonitorDragLabelText` / `MultiMonitorDragDescriptionText` med da+en tekst i det eksisterende lokale tekstmønster (`RefreshLocalizedText`) — ingen LocalizationHelper-nøgler nødvendige, ingen hardcodet dansk i XAML.
+
+### 2. Positions-validering ved opstart (rigtig fejl, rettet)
+`LauncherWindowModeController.PositionFullWindow()` satte den gemte position **uden at validere den**. Efter en frakoblet skærm (dock undocket, skærm 2 fjernet) startede launcheren derfor helt uden for skærmen og var ureachable — og da launcheren ER hoved-UI'et, var der ingen vej tilbage.
+- Flag **slået fra**: `ClampWindowToWorkArea()` (vinduet holdes helt inde på den skærm det hører til).
+- Flag **slået til**: ny `EnsureVisibleOnSomeMonitor()` — flytter kun vinduet hvis det **slet ikke** overlapper nogen skærm, så en bevidst placering hen over to skærme overlever genstart.
+- Ny `TryGetWindowSize(...)` med NaN-guard: før første layout-pass kan `Width` være NaN, og en NaN-bredde ville forgifte clamp-matematikken (NaN i `Window.Left`).
+
+### 3. Reager på skærm-skift mens appen kører (ny)
+`MainWindow` abonnerer nu på `Microsoft.Win32.SystemEvents.DisplaySettingsChanged` (afmeldt i `Closed`). Ved hot-plug / opløsnings- / skalering-skift køres samme validering som ved opstart (clamp eller rescue) plus `NotifyWorkAreaChanged()`. Tidligere skete der intet før næste genstart.
+
+### 4. Persistens (fra runde 20, verificeret end-to-end)
+Test: satte `"AllowMultiMonitorDrag": true` direkte i `%APPDATA%\IconGrid\config.json`, genstartede appen. Appen skrev config.json igen (mtime 21:05:34, efter opstart 21:05:20) og værdien var **stadig `true`** → indstillingen gendannes nu korrekt (før rettelsen ville APP'ens egen save have skrevet `false`).
+
+Build 0 fejl/0 advarsler; deployet til `C:\IconGrid`; app + agent kører; 0 exceptions i trace.
+
+### Filer rørt i runde 21
+`Views/Settings/Pages/StartsidePage.xaml` (.cs), `Helpers/Launcher/LauncherWindowModeController.cs`, `Views/Launcher/MainWindow.xaml.cs`.
+
+
+## Runde 22: ny hjælpe-sektion om multi-monitor (2026-12-04)
+
+Hjælpe-siden har fået et nyt kort: **"Flere skærme" / "Multiple monitors"**.
+
+- `Helpers/Settings/LocalizationHelper.cs`: nye nøgler `HelpMultiMonitorTitle` + `HelpMultiMonitor` i **både** engelsk og dansk (paritetstjek: 547 nøgler × 2 sprog, 0 manglende par).
+- `ViewModels/MainViewModel.Localization.cs`: nye properties `HelpMultiMonitorTitle` / `HelpMultiMonitorText` via `_localizationState.Get(...)` + `OnPropertyChanged` i `NotifyLocalizationPropertiesChanged` (så sprogskift opdaterer kortet med det samme).
+- `Views/Settings/Pages/HjaelpPage.xaml`: nyt kort placeret efter "Live monitor og gaming overlay" og før "Hardware- og GPU-værktøjer", samme `StartsideSectionCardStyle` + `TemplateCardTitleStyle` + `TemplateHeroBodyStyle` som de øvrige kort.
+
+Indholdet dækker (kun funktioner der faktisk findes):
+1. Træk launcheren til en anden skærm — positionen gemmes automatisk.
+2. Toggle "Tillad træk mellem skærme" (Hjem → Launcher synlighed): fri placering / spænd over to skærme, ellers holdes launcheren helt inde på den skærm den trækkes til.
+3. Gemte positioner valideres ved opstart og ved skærm hot-plug/opløsningsskift — launcheren kan ikke ende på en skærm der ikke findes mere.
+4. Layout-siden: "Brug kun den aktive skærm".
+5. Gaming overlayet husker skalering pr. opløsning.
+
+Build 0 fejl/0 advarsler; deployet; app + agent kører med 0 exceptions i trace. Ingen mojibake i de rørte filer.
+
+
+## Runde 23: hjælpe-sektion om Windows 11-tema og accentfarve (2026-12-04)
+
+Hjælpe-siden har fået endnu et kort: **"Farver følger Windows 11" / "Colours follow Windows 11"** (placeret efter "Flere skærme", før "Hardware- og GPU-værktøjer").
+
+Verificeret i koden før teksten blev skrevet (`Helpers/Settings/ThemeHelper.cs`, `LauncherThemeState`, `LauncherThemeCoordinator`):
+- `AppsUseLightTheme` læses fra `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`.
+- Accentfarve hentes i prioriteret rækkefølge: `Windows.UI.ViewManagement.UISettings.GetColorValue(Accent)` → `DwmGetColorizationColor` → Explorer `AccentPalette` → DWM `AccentColor` → fallback Windows-blå (37,99,235).
+- **Live-opdatering uden genstart:** `SystemEvents.UserPreferenceChanged` + `UISettings.ColorValuesChanged` → `ThemeHelper.ThemeChanged` → `LauncherThemeCoordinator` → `ApplyTheme(e)` → nye brushes + `NotifyThemePropertiesChanged()`, så topbar, indstillingsvindue, kort-baggrunde, subtekst og accent opdateres via bindinger.
+- Gaming overlayets tekstfarve følger lys/mørk (`GamingOverlayTextColorHex`: `#111111` i lys, `#FFFFFF` i mørk), medmindre gennemsigtig baggrund er slået til — derfor nævnes det i teksten.
+
+Empirisk bekræftelse: brugerens Windows står i mørk tilstand (`AppsUseLightTheme = 0`) og IconGrids `config.IsLightTheme = False` → appen har overtaget Windows-værdien.
+
+Ændringer:
+- `LocalizationHelper.cs`: `HelpThemeTitle` + `HelpTheme` i både engelsk og dansk (paritet: 0 uparrede nøgler, 18 Help-nøgler × 2 sprog = 36 entries).
+- `MainViewModel.Localization.cs`: `HelpThemeTitle`/`HelpThemeText` + `OnPropertyChanged`.
+- `HjaelpPage.xaml`: nyt kort i samme stil som de øvrige.
+
+Build 0 fejl/0 advarsler; deployet (`864C3A38…`); app + agent kører med 0 exceptions.
+
+
+## Runde 24: hjælpe-siden bygget om til hero-kort pr. sidebar-side (2026-12-04)
+
+Problem: hjælpe-siden var en lang stak tekstkort uden struktur, og den ville kun vokse. Nu er den en akkordeon af **hero-kort (Expander)** — samme udtryk som Hardware-siden — med ét kort pr. side i sidebaren.
+
+### Struktur
+- **Nye filer:** `ViewModels/Settings/HelpTopic.cs` (INPC-model: Key/Title/Summary/Body/IsExpanded) og `ViewModels/MainViewModel.Help.cs` (partial: `HelpTopics` + `HelpTopicDefinitions` + `RefreshHelpTopics()`).
+- **Kortene (rækkefølge = sidebar):** Startside · Genvejsikoner · Layout · Hardware · Oprydning · Gaming overlay · Skin Studio · Om IconGrid · Hvis noget ikke virker.
+- Titler genbruger de eksisterende sidebar-nøgler (`HomeTitle`, `ShortcutsTitle`, `LayoutTitle`, `HardwareNavTitle`, `CleanupNavTitle`, `HomeGamingOverlayOverviewTitle`, `SkinStudioNavTitle`, `AboutTitle`, `HelpTroubleshootingTitle`). Brødtekst genbruger de eksisterende `Help*`-tekster (fx `HelpLauncher`+`HelpMultiMonitor`+`HelpTheme` samlet i Startside-kortet), så intet indhold er dubleret. Nye nøgler: kun 9 summaries + 3 nye bodies (Oprydning, Skin Studio, Om) i både da og en.
+- **Re-lokalisering:** `RefreshHelpTopics()` kaldes fra `ApplyLocalizationState()`. Kortene opdateres **in place** (samme objekter), så udvidede kort forbliver udvidede når sproget skiftes.
+- **XAML:** `HjaelpPage.xaml` merger `HardwarePageResources.xaml` (genbrug af `HardwareHeroExpanderStyle`, `HardwareHeroExpanderToggleButtonStyle`, `HardwareExpanderAngleConverter`) og viser et `ItemsControl` bundet til `HelpTopics` med en `DataTemplate`-kort: titel + chevron (roterer via converter) + summary-linje, og brødtekst når kortet er udvidet.
+- **Skalerbarhed:** et nyt hjælpeafsnit = én linje i `HelpTopicDefinitions` + lokaliseringsnøgler. Ingen ny XAML.
+
+Verificeret statisk at alle StaticResource-nøgler findes: `StartsideSectionCardStyle` + `SettingsPageScrollBarStyle` (StartsideStyles.xaml), `Template*` (TemplateGuidelines.xaml), `Hardware*` (HardwarePageResources.xaml, merget på siden).
+
+Build 0 fejl/0 advarsler; deployet; app + agent kører med 0 exceptions. Dansk/engelsk paritet: 0 uparrede nøgler.
+
+**Opfølgning (valgfri oprydning):** de gamle enkelt-properties på MainViewModel (`HelpShortcutsTitle`, `HelpLauncherText`, `HelpLayoutsText`, `HelpTopBarText`, `HelpSensorsText`, `HelpDragDropText`, `HelpMoreTipsText`, `HelpMultiMonitor*`, `HelpTheme*`, `HelpLauncherTitle`, `HelpLayoutsTitle`, `HelpMonitorTitle`, `HelpMultiMonitorTitle`, `HelpThemeTitle`) bruges ikke længere af XAML — kun `HelpTitleText`/`HelpIntroText` + `HelpTopics`. Kan fjernes sammen med deres `OnPropertyChanged`-linjer hvis man vil rydde op.
+
+
+## Runde 24b: crash i hjælpe-siden rettet + XAML smoke-harness (2026-12-04)
+
+**Fejl (fra brugerens test):** `System.Windows.Markup.XamlParseException: Cannot find resource named 'TemplateCardTitleStyle'` — hele appen viste fatal-error-vinduet da Hjælp blev åbnet.
+
+**Årsag:** `TemplateGuidelines.xaml` (hvor `TemplateCardTitleStyle`, `TemplateSmallTextStyle`, `TemplateHeroBodyStyle` m.m. bor) er **kun** merged inde i `TemplatePage.xaml` — App.xaml merger udelukkende `Views/StartsideStyles.xaml`. Min første version lagde `HelpTopicCardTemplate` i `UserControl.Resources`, som parses **før** content-træet (TemplatePage) findes → de styles var ikke i scope, og fejlen opstår først ved runtime når templaten instantieres (derfor grøn build).
+
+**Rettelse i `Views/Settings/Pages/HjaelpPage.xaml`:**
+- `HelpTopicCardTemplate` er flyttet ind i `<ItemsControl.Resources>` (inde i `TemplatePage.CardsContent`).
+- Styles i templaten bruger `{DynamicResource ...}` (deferred template content slås op i element-træet ved runtime).
+- `Binding.Converter` er ikke en DependencyProperty → `HardwareExpanderAngleConverter` er fortsat `{StaticResource ...}` fra den merged `HardwarePageResources.xaml`.
+- `UserControl.Resources` indeholder nu kun merge af `HardwarePageResources.xaml`.
+
+**Ny permanent testmekanisme:** `.local-state/help-smoke` (gitignored, samme mønster som CurveSmoke/SensorSmoke) — en WPF-exe der refererer `bin\Debug\...\IconGrid.dll`, sætter `Application._resourceAssembly` (via reflection, da setteren er single-shot), merger `StartsideStyles.xaml`, giver siden en fake VM med `HelpTopics`, viser et skjult vindue og kører Measure/Arrange/UpdateLayout + finder ItemsControl i visual tree. Den fejler med præcis samme `XamlParseException` som appen hvis en resource mangler.
+Kør: `cd .local-state\help-smoke; dotnet build -c Debug -v quiet; dotnet run -c Debug --no-build` → forvent `OK: rendered, ItemsControl has 2 items`.
+
+Verificeret: **OK: rendered, ItemsControl has 2 items**. Build 0/0, deployet, app + agent kører, 0 exceptions. Fundet er skrevet i `.local-state/regex-commands-cheatsheet.md` (WPF resource scope-regel + harness-opsætning).
+
+**Lærepenge (vigtig for fremtidige sider):** en `DataTemplate` i `UserControl.Resources` kan ikke bruge styles fra en dictionary der merges længere nede i træet (fx TemplatePage). Brug `DynamicResource` + læg templaten inden for det subtræ der ejer ressourcerne.
+
+
+## Runde 24c: mørk tekst på mørkt tema i hjælpe-kortene (2026-12-04)
+
+**Fejl (fra brugerens test):** kort-titler og brødtekst var sorte på mørkt tema. Summaries var korrekte.
+
+**Årsag:** `TemplateGuidelines.xaml` sætter `Foreground="{Binding TopBarForeground}"` (og `SettingsSubtextForeground`) **uden RelativeSource** — dvs. de binder til elementets eget DataContext. Uden for en ItemsControl er det MainViewModel og alt virker; inde i en `DataTemplate` er DataContext derimod **item-modellen** (`HelpTopic`), som ikke har `TopBarForeground` → bindingen fejler stille → WPF falder tilbage til sort. Summaries var lyse, fordi de allerede havde en eksplicit Foreground.
+
+**Rettelse (`Views/Settings/Pages/HjaelpPage.xaml`):** eksplicit Foreground på de to TextBlocks i templaten:
+`Foreground="{Binding DataContext.TopBarForeground, RelativeSource={RelativeSource AncestorType=Window}}"` (titel) og `...SettingsSubtextForeground...` (brødtekst). Lokal værdi vinder over style-setteren.
+
+**Testen er udvidet** (`.local-state/help-smoke`), så den fanger denne fejlklasse automatisk:
+- `Window.DataContext` sættes nu til fake-VM (matcher SettingsWindow) — ellers fejler alle tema-bindings i testen.
+- Første kort ekspanderes, så brødteksten faktisk layoutes.
+- Kontrast-check: walker visual tree, finder synlige TextBlocks og fejler hvis RGB alle < 60 (Segoe Fluent-ikon-glyffer U+E000–U+F8FF ignoreres).
+
+Resultat før/efter:
+```
+FOER: UNREADABLE: 'Startside' = #FF000000 / 'Launcher...' = #FF000000 / 'Oprydning' = #FF000000 / 'Ryd caches.' = #FF000000
+EFTER: [3] 'Startside' = #FFE5E5E5 · [5] summary = #FF94A3B8 · [6] body = #FF94A3B8 · 9 tekstelementer, 0 fejl
+```
+
+Build 0/0, deployet (`56020BFA…` = frisk build), app + agent kører, 0 exceptions. Regel + harness-tjek beskrevet i `.local-state/regex-commands-cheatsheet.md`.
+
+**Generel lærepenge:** en style der sætter `Foreground="{Binding X}"` virker kun så længe DataContext er ViewModel'en. Bruges stylen inde i en DataTemplate, skal der sættes en eksplicit `RelativeSource`-baseret Foreground.
+
+
+## Runde 25: skærmbilleder på Startside-kortet i hjælpen (2026-12-04)
+
+Brugeren lagde to skærmbilleder i `Assets/helppage`: `main_launcher.png` (748×213, launcher foldet ud) og `main_launcher_kollapse.png` (748×77, foldet sammen til peek-stribe).
+
+### Ændringer
+- **`IconGrid.csproj`**: `<Resource Include="Assets\helppage\**\*" />` — billederne **embeddes i IconGrid.dll** (samme princip som vendor-logoerne), så hjælpe-siden virker selv hvis deploy-mappen kun har exe + DLLs.
+- **`ViewModels/Settings/HelpTopic.cs`**: ny `HelpImage` type (Caption + Source pack-URI) og `HelpTopic.Images` (`IReadOnlyList<HelpImage>`, tom som standard).
+- **`ViewModels/MainViewModel.Help.cs`**: `ApplyHelpImages(language)` kaldes fra `RefreshHelpTopics()` og giver **Startside-kortet** de to billeder med lokaliserede tekster (`HelpHomeLauncherExpandedCaption`, `HelpHomeLauncherCollapsedCaption`). Teksterne følger sprogskift som resten af kortene.
+- **`Views/Settings/Pages/HjaelpPage.xaml`**: under brødteksten et `ItemsControl` bundet til `Images` — tom liste renderer intet, så de øvrige kort er upåvirkede. Hvert billede får 8 px hjørner, 1 px tema-tilpasset kant (`SettingsCardBorderBrush`), `MaxWidth=520`, `Stretch=Uniform` og `BitmapScalingMode=HighQuality` + billedtekst under.
+
+### Verifikation (smoke-harness udvidet igen)
+`.local-state/help-smoke` tjekker nu også at billederne **faktisk indlæses** (en forkert pack-URI eller manglende `<Resource>` ville ellers bare vise tomt):
+```
+Checked 11 text elements for contrast.   (alle #FFE5E5E5 / #FF94A3B8 - 0 fejl)
+  IMAGE 1: 748x213 px
+  IMAGE 2: 748x77 px
+Loaded 2 screenshot(s).
+```
+Exit 0 kræver nu både 0 kontrast-fejl og ≥ 2 indlæste billeder.
+
+Build 0 fejl/0 advarsler; deployet (`5E4DC248…` = frisk build); app + agent kører, 0 exceptions.
+
+
+## Runde 26: firkantede bund-hjørner på foldet launcher (2026-12-04)
+
+**Fejl (fra brugerens test):** når launcheren er foldet sammen, er bund-hjørnerne firkantede mens top-hjørnerne er runde.
+
+**Årsag (verificeret i XAML, ikke gæt):**
+- Vinduet: `WindowStyle=None`, `AllowsTransparency=True` → Windows 11 runder ikke selv vinduet; formen tegnes af en ydre `Border` med `CornerRadius="8,8,6,6"` + `BorderThickness="1"`.
+- `ClipToBounds` i WPF er **altid rektangulært** — den runde `Border`-linje kan derfor ikke klippe børnenes baggrunde.
+- `TopBarBackground` (Row 0+RowSpan 2) havde `CornerRadius="8,8,0,0"`: runde top-hjørner, **firkantede bund-hjørner**. Foldet sammen er den boks bund = vinduets bund, så dens firkantede baggrund malede hen over rammens runde 6 px-hjørner.
+
+**Rettelse (`Views/Launcher/MainWindow.xaml`):**
+1. `TopBarBackground` har fået en `Border.Style` med `CornerRadius` 8,8,0,0 som standard og en `DataTrigger` på `IsIconPanelExpanded == False` → `CornerRadius="8,8,6,6"`. Udfoldet udseende er **uændret** (bunden fortsætter ned i ikonområdet og skal være firkantet der).
+2. `TabsBorder`: `BorderBrush` og `BorderThickness` er flyttet fra lokale attributter ind i stylen, så triggers virker (en lokal værdi vandt over triggere — hvilket betød at den **eksisterende mørk-tema-trigger for skillestregen aldrig virkede**; det er nu rettet som bonus). Ny trigger: foldet sammen → `BorderThickness="0"`, så den 1 px skillestreg ikke tegner en lige linje hen over det runde hjørne.
+
+**Empirisk verifikation:** screenshot af det kørende, foldede launcher-vindue (748×76) og pixel-aflæsning af de fire hjørner:
+```
+interior(top-bar) = #202020
+top-left  = #260369   (tapet → gennemsigtigt/rundt)
+top-right = #0B0221   (tapet → rundt)
+bottom-left  = #280471 (tapet → rundt)
+bottom-right = #0B0223 (tapet → rundt)
+```
+Alle fire hjørner viser nu baggrunden igennem = runde. Brugeren har bekræftet: "det ser fint ud nu".
+
+Build 0 fejl/0 advarsler; deployet (`78AC60C3…` = frisk build); app + agent kører.
+
+**Note om værktøj:** `MainWindow.xaml` er CRLF (BOM), så editor-værktøjets `old_text` (LF) matcher ikke — brug `[System.IO.File]::ReadAllText` + `Replace` + `WriteAllText` med `UTF8Encoding($true)`, og husk at attributlinjer kan have **trailing space** i denne fil.
+
+
+## Runde 27: opdaterede hjælpe-screenshots (2026-12-04)
+
+Brugeren erstattede de to billeder i `Assets/helppage`:
+- `main_launcher.png`: 748×213 → **777×235** (151 KB)
+- `main_launcher_kollapse.png`: 748×77 → **773×92** (21 KB)
+
+Billederne er `<Resource>` (indlejret i DLL'en), så de kræver rebuild. To faldgruber ramt undervejs (nu dokumenteret i cheatsheet):
+1. `dotnet build` sprang recompileringen over → DLL-hash uændret og gamle billeder stadig indlejret. Løst med `-t:Rebuild`.
+2. `.local-state/help-smoke` har sin **egen kopi** af IconGrid.dll i sit output (HintPath kopieres ved harness-build) → smoke-testen viste gamle dimensioner indtil harness'en blev genbygget.
+
+Verifikation: smoke-testen printer nu `IMAGE 1: 777x235 px` / `IMAGE 2: 773x92 px` + 0 kontrast-fejl.
+Deployet `8AAC5EF0…` = frisk rebuild; app + agent kører, 0 exceptions.
+
+Layoutet er uændret: `MaxWidth=520` + `Stretch=Uniform`, så de nye (lidt bredere) billeder skaleres til ~520×157 og ~520×62 px med `BitmapScalingMode=HighQuality`.
+
