@@ -484,7 +484,7 @@ namespace IconGrid.Views
 
         public bool AutoShowGamingOverlayOnGameStart
         {
-            get => _mainViewModel?.AutoShowGamingOverlayOnGameStart ?? false;
+            get => _mainViewModel?.AutoShowGamingOverlayOnGameStart ?? true;
             set
             {
                 if (_mainViewModel != null)

@@ -37,7 +37,7 @@ public class ConfigModel
     // Data-driven overlay blueprint (layers + modular block layout). Empty = built-in MW4.
     public string GamingOverlayBlueprintJson { get; set; } = string.Empty;
     public int GameLauncherAutoBehavior { get; set; } = 0;
-    public bool AutoShowGamingOverlayOnGameStart { get; set; } = false;
+    public bool AutoShowGamingOverlayOnGameStart { get; set; } = true;
     public bool AutoCloseGamingOverlayOnGameEnd { get; set; } = false;
     public bool RestoreLauncherAfterOverlayClosed { get; set; } = false;
     // Opt-in GPU power saving: while a game session is alive but the game window

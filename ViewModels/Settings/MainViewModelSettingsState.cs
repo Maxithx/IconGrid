@@ -27,7 +27,7 @@ namespace IconGrid.ViewModels.Settings
         public string GamingOverlaySkinJson { get; set; } = string.Empty;
         public string GamingOverlayBlueprintJson { get; set; } = string.Empty;
         public int GameLauncherAutoBehavior { get; set; }
-        public bool AutoShowGamingOverlayOnGameStart { get; set; }
+        public bool AutoShowGamingOverlayOnGameStart { get; set; } = true;
         public bool AutoCloseGamingOverlayOnGameEnd { get; set; }
         public bool RestoreLauncherAfterOverlayClosed { get; set; }
         public bool GpuPowerSavingEnabled { get; set; }

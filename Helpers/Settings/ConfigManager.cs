@@ -68,6 +68,10 @@ public class ConfigManager
             if (recovered != null)
             {
                 SaveConfig(recovered);
+
+                // The atomic replace moved the corrupt file into the backup slot; put the
+                // known-good content back so a second corruption can still be recovered.
+                TryWriteKnownGoodBackup(recovered);
                 return recovered;
             }
 
@@ -116,23 +120,45 @@ public class ConfigManager
         var tempPath = path + ".tmp";
         File.WriteAllText(tempPath, content);
 
-        // Keep a copy of the content that was just serialized (known good). File.Replace
-        // would instead back up the *previous* destination, which may be the corrupt file
-        // we are recovering from — leaving no usable backup for the next failure.
-        if (!string.IsNullOrEmpty(backupPath))
+        try
         {
-            try
+            if (File.Exists(path))
             {
-                File.Copy(tempPath, backupPath, overwrite: true);
+                // File.Replace is a single atomic rename and keeps the previous file as the
+                // backup. It is also cheap: config.json/items.json are saved on every slider
+                // tick, so copying the file on every save was a waste.
+                File.Replace(tempPath, path, backupPath, ignoreMetadataErrors: true);
+                return;
             }
-            catch
-            {
-                // A missing backup must never block the real save.
-            }
-        }
 
-        // A same-volume rename is atomic: readers see either the old or the new file.
-        File.Move(tempPath, path, overwrite: true);
+            File.Move(tempPath, path);
+        }
+        catch
+        {
+            // File.Replace is not available on every filesystem/volume; a plain move still
+            // leaves a complete destination.
+            File.Move(tempPath, path, overwrite: true);
+        }
+    }
+
+    /// <summary>
+    /// Writes a known-good copy of the configuration into the backup slot. Called after
+    /// recovering from a corrupt config.json, where the atomic replace would otherwise have
+    /// moved the corrupt file into the backup.
+    /// </summary>
+    private void TryWriteKnownGoodBackup(ConfigModel config)
+    {
+        try
+        {
+            var backupPath = ConfigPath + ".bak";
+            var tempPath = backupPath + ".tmp";
+            File.WriteAllText(tempPath, JsonConvert.SerializeObject(config, Formatting.Indented));
+            File.Move(tempPath, backupPath, overwrite: true);
+        }
+        catch
+        {
+            // A missing backup must never block startup.
+        }
     }
 
     private static void CopyIfMissing(string sourcePath, string targetPath)

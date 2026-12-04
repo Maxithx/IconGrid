@@ -94,6 +94,13 @@ namespace IconGrid.Helpers
         private int _gameEvidencePid;
         private GameEvidenceVerdict _gameEvidenceVerdict = GameEvidenceVerdict.Unknown;
 
+        // Presentation-surface gate (see GamePresentationSurface): a tracked PID only counts
+        // as "in game" when it owns a frameless or monitor-covering window. Cached so the fast
+        // UI timer does not enumerate windows on every tick.
+        private int _gameSurfacePid;
+        private DateTime _gameSurfaceCheckedUtc = DateTime.MinValue;
+        private bool _gameSurfaceResult = true;
+
         // Reusable Ping instance. Not thread-safe — guarded by _pingLock when calling Send/SendAsync.
         private readonly Ping _sharedPing = new();
         private readonly object _pingLock = new();
@@ -1129,7 +1136,36 @@ namespace IconGrid.Helpers
 
             var isGameTarget = nativeGameEvidence == GameEvidenceVerdict.Game ||
                                hasPrimaryGraphicsEvidence;
-            SetInGame(trackedGamePid > 0 && isGameTarget);
+
+            // The SAME presentation-surface rule the monitor agent uses for acquisition.
+            // "Presenting frames through DXGI" is not enough: Path of Building, browsers,
+            // Discord and VS Code do that too.
+            var hasGameSurface = true;
+            if (trackedGamePid > 0)
+            {
+                if (_gameSurfacePid != trackedGamePid ||
+                    DateTime.UtcNow - _gameSurfaceCheckedUtc >= GameEvidenceCacheAge)
+                {
+                    _gameSurfacePid = trackedGamePid;
+                    _gameSurfaceCheckedUtc = DateTime.UtcNow;
+                    _gameSurfaceResult = GamePresentationSurface.HasGameSurface(trackedGamePid, out _);
+                }
+
+                hasGameSurface = _gameSurfaceResult;
+            }
+
+            // A windowed game (normal title bar) must keep working, whatever launched it, so
+            // a decorated window is accepted when the tracked process holds game-like
+            // dedicated VRAM. Electron/browser windows stay below that floor.
+            var hasGameLikeVram = false;
+            if (trackedGamePid > 0 && !hasGameSurface)
+            {
+                hasGameLikeVram =
+                    (GameVramEvidence.GetPeakBytes(trackedGamePid, DateTime.UtcNow) ?? 0) >=
+                    GameVramEvidence.ConfirmBytes;
+            }
+
+            SetInGame(trackedGamePid > 0 && isGameTarget && (hasGameSurface || hasGameLikeVram));
             if (!hasNativeFps && fpsState == null)
             {
                 _targetFpsValue = null;

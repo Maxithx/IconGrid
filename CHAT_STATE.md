@@ -3618,3 +3618,42 @@ OPFØLGNING:
 Build 0/0, deployet til `C:\IconGrid`.
 
 
+
+### Runde 7: gaming overlay kræver en spil-præsentationsflade (2026-12-04)
+
+ROOT CAUSE (PoB): "applikationsniveau DXGI-presents = spil" var behandlet som tilstrækkeligt. Chromium/Electron-apps (bl.a. Path of Building) præsenterer også via DXGI, så de blev klassificeret som spil.
+
+LØSNING (strukturel, ingen modul-/navnelister — brugeren afviste navnefiltre):
+- Ny `Helpers/Hardware/GamePresentationSurface.cs` — den fælles definition: et vindue er en spilflade hvis det er **rammefrit** eller dækker **≥98 % af skærmen**, og er **≥960×540**.
+- `HardwareMonitorAgent` delegerer til den (anskaffelse af eksterne spil).
+- `SystemMonitor.FpsTimer_Tick` kræver samme flade i sin `IsInGame`-gate (flade-check cachet ~2 s).
+- `HasGameSurface`: ingen synlig window (minimeret) = "unknown = tilladt", så overlay/transparens ikke flipper når spillet minimeres.
+- Handle-læk fixet: `IsNonRenderingProcess` brugte `Marshal.FreeHGlobal` på et Toolhelp-snapshot i stedet for `CloseHandle` (~1 lækket kernel-handle/sek).
+
+TRACE-BEVIS (10:00): `Rejecting foreground PID ... (decorated window covering only 81% x 87% of the monitor). Name=Path of Building Size=2076x1257`, VRAM-peak 348 MB.
+
+### Runde 7-opfølgning: vindues-spil må ikke mistes (2026-12-04)
+
+BRUGERKRAV: "uanset om spil og deres genveje køres fra IconGrid eller ej skal gaming overlayet virke korrekt".
+
+PROBLEM MED FØRSTE REGEL: præsentationsflade-kravet var for strengt — et spil i et almindeligt **dekoreret vindue** (PoE "Windowed", eller maksimeret hvor arbejdsområdet er ~96,7 % af skærmhøjden) ville blive afvist → intet overlay. Det ramte alle spil, også dem startet fra IconGrid.
+
+LØSNING (begge steder, samme regel): er vinduet ikke en præsentationsflade, accepteres kandidaten stadig hvis **dedicated VRAM-peak ≥ `GameVramEvidence.ConfirmBytes` (500 MB)**; ellers afvises den med både flade- og VRAM-årsag i loggen.
+
+| Proces | Vindue | VRAM-peak | Overlay |
+|---|---|---|---|
+| Spil fullscreen/borderless | rammefri | — | ✅ |
+| Spil i dekoreret vindue (PoB-vinduet var 2076x1257) | dekoreret | ≥500 MB (typisk GB) | ✅ |
+| Spil minimeret | ingen synlig | — | ✅ (unknown = tilladt) |
+| Path of Building / Electron / browser | dekoreret | 348 MB (< 500 MB) | ❌ afvist |
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` med SHA256-match. Live PoB-kørsel kunne ikke gentages (ikke installeret i de søgte mapper), men den målte VRAM-værdi ligger under grænsen og reglen er verificeret i trace.
+
+### Auto-show gaming overlay = standard TIL (2026-12-04)
+
+- `Models/ConfigModel.cs`: `AutoShowGamingOverlayOnGameStart` default `false` -> `true`.
+- `ViewModels/MainViewModel.cs` (felt), `MainViewModel.Settings.cs` (reset-til-standard), `MainViewModelConfigState.cs` + `MainViewModelSettingsState.cs` (DTO-defaults) og `GamingOverlayPage.xaml.cs` (fallback naar VM er null) sat til `true`.
+- README opdateret: auto-show er nu **on by default**.
+- Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 A8779904... matcher).
+- BESLUTNING (bruger): ingen engangs-migrering — allerede gemte configs beholder deres lagrede vaerdi; den nye standard gaelder nye installationer / configs uden noeglen.
+

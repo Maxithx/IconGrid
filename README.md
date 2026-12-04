@@ -131,7 +131,7 @@ When either mode is active, overlay text switches to your chosen custom color fo
 When a game is launched (from IconGrid or detected externally via the FPS pipeline):
 
 - **Auto-hide** — the launcher hides or minimizes depending on the configured `GameLauncherAutoBehavior` (Do nothing / Auto-hide / Minimize to taskbar).
-- **Auto-show overlay** — the gaming overlay opens automatically at its configured position and scale.
+- **Auto-show overlay** — the gaming overlay opens automatically at its configured position and scale. **On by default** (can be turned off on the Gaming Overlay settings page).
 - **Auto-scale** — the overlay adopts the per-resolution scale for the resolution the game switches to.
 - **Auto-close** — when the game exits, the overlay closes and the launcher is restored.
 

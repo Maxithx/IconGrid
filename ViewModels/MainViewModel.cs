@@ -103,7 +103,7 @@ namespace IconGrid.ViewModels
         private GamingOverlaySkin _gamingOverlaySkin = GamingOverlaySkin.CreateDefault();
         private OverlaySkinBlueprint _gamingOverlayBlueprint = OverlayBlueprintDefaults.CreateClassic();
         private int _gameLauncherAutoBehavior = 0; // GameAutoBehaviorMode: 0=None, 1=AutoHide, 2=MinimizeToTaskbar
-        private bool _autoShowGamingOverlayOnGameStart = false;
+        private bool _autoShowGamingOverlayOnGameStart = true;
         private bool _autoCloseGamingOverlayOnGameEnd = false;
         private bool _restoreLauncherAfterOverlayClosed = false;
         private bool _gpuPowerSavingEnabled = false;

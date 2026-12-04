@@ -55,7 +55,13 @@ namespace IconGrid.ViewModels.Launcher
                 Debug.WriteLine("Failed to load items: " + ex);
 
                 // Prefer the last known good snapshot over silently starting empty.
-                return TryLoadBackup() ?? new List<LauncherItem>();
+                var recovered = TryLoadBackup();
+                if (recovered != null)
+                {
+                    TryWriteKnownGoodBackup(recovered);
+                }
+
+                return recovered ?? new List<LauncherItem>();
             }
         }
 
@@ -86,18 +92,41 @@ namespace IconGrid.ViewModels.Launcher
             var tempPath = path + ".tmp";
             File.WriteAllText(tempPath, content);
 
-            // Back up the content we just serialized (known good), then swap it in with a
-            // same-volume rename so a crash can never leave a truncated items.json.
             try
             {
-                File.Copy(tempPath, path + ".bak", overwrite: true);
+                if (File.Exists(path))
+                {
+                    // Single atomic rename; items.json is ~900 KB and is saved on every item
+                    // change, so copying it on each save was wasteful.
+                    File.Replace(tempPath, path, path + ".bak", ignoreMetadataErrors: true);
+                    return;
+                }
+
+                File.Move(tempPath, path);
             }
             catch
             {
-                // A missing backup must never block the real save.
+                File.Move(tempPath, path, overwrite: true);
             }
+        }
 
-            File.Move(tempPath, path, overwrite: true);
+        /// <summary>
+        /// Writes a known-good items snapshot into the backup slot (used after recovering a
+        /// truncated items.json, where the atomic replace moved the broken file into .bak).
+        /// </summary>
+        private void TryWriteKnownGoodBackup(List<LauncherItem> items)
+        {
+            try
+            {
+                var backupPath = _itemsFilePath + ".bak";
+                var tempPath = backupPath + ".tmp";
+                File.WriteAllText(tempPath, JsonSerializer.Serialize(items, new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tempPath, backupPath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("Failed to write items backup: " + ex);
+            }
         }
 
         public void MigrateLegacyIfNeeded()

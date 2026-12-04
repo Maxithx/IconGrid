@@ -107,28 +107,6 @@ public static class HardwareMonitorAgent
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
 
-    private const int GwlStyle = -16;
-    private const int WsCaption = 0x00C00000;
-    private const int WsThickFrame = 0x00040000;
-    private const uint MonitorDefaultToNearest = 2;
-    private const double GameSurfaceCoverage = 0.98;
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MONITORINFO
-    {
-        public uint cbSize;
-        public RECT rcMonitor;
-        public RECT rcWork;
-        public uint dwFlags;
-    }
-
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
     private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
 
@@ -2173,74 +2151,34 @@ exit:
         // are unaffected: they go through the trusted config-target path.
         if (!HasGamePresentationSurface(hwnd, width, height, out var surfaceReason))
         {
-            GetWindowThreadProcessId(hwnd, out var surfacePid);
-            LogThrottled(
-                log,
-                (int)surfacePid,
-                isStartGate: false,
-                $"Rejecting foreground PID because the window is not a game presentation surface ({surfaceReason}). Name={processName} Size={width}x{height}");
-            return false;
+            // A windowed game (normal title bar) must keep working regardless of how it was
+            // started, so a decorated window is still accepted when the process holds
+            // game-like dedicated VRAM. Path of Building and other Electron/browser windows
+            // stay far below that floor, so this does not re-open the presents-only hole.
+            GetWindowThreadProcessId(hwnd, out var surfacePidValue);
+            var peakBytes = GameVramEvidence.GetPeakBytes((int)surfacePidValue, DateTime.UtcNow) ?? 0;
+            if (peakBytes < GameVramEvidence.ConfirmBytes)
+            {
+                LogThrottled(
+                    log,
+                    (int)surfacePidValue,
+                    isStartGate: false,
+                    $"Rejecting foreground PID because the window is not a game presentation surface ({surfaceReason}) and dedicated VRAM peak {GpuProcessMemory.Format(peakBytes)} is below the game floor. Name={processName} Size={width}x{height}");
+                return false;
+            }
+
+            log?.Invoke(
+                $"Accepting foreground PID {(int)surfacePidValue} ({processName}) with a decorated window: dedicated VRAM peak {GpuProcessMemory.Format(peakBytes)} is game-like.");
         }
 
         return true;
     }
 
     /// <summary>
-    /// True when the window looks like a game's presentation surface: frameless
-    /// (WS_POPUP style, used by fullscreen and borderless games) or covering (almost) the
-    /// entire monitor. Structural evidence only — no process names or module lists.
-    /// If the window style cannot be read, the answer is "unknown" and detection is not
-    /// blocked (the other evidence decides).
+    /// Delegates to the single shared definition in <see cref="GamePresentationSurface"/>.
     /// </summary>
     private static bool HasGamePresentationSurface(IntPtr hwnd, int width, int height, out string reason)
-    {
-        reason = string.Empty;
-
-        try
-        {
-            var style = GetWindowLong32(hwnd, GwlStyle);
-            var hasCaption = (style & WsCaption) == WsCaption;
-            var hasThickFrame = (style & WsThickFrame) == WsThickFrame;
-            if (!hasCaption && !hasThickFrame)
-            {
-                reason = "frameless presentation surface";
-                return true;
-            }
-
-            var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-            if (monitor != IntPtr.Zero)
-            {
-                var info = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
-                if (GetMonitorInfo(monitor, ref info))
-                {
-                    var monitorWidth = Math.Max(0, info.rcMonitor.Right - info.rcMonitor.Left);
-                    var monitorHeight = Math.Max(0, info.rcMonitor.Bottom - info.rcMonitor.Top);
-                    if (monitorWidth > 0 && monitorHeight > 0)
-                    {
-                        var coverageWidth = (double)width / monitorWidth;
-                        var coverageHeight = (double)height / monitorHeight;
-                        if (coverageWidth >= GameSurfaceCoverage && coverageHeight >= GameSurfaceCoverage)
-                        {
-                            reason = $"covers {coverageWidth:P0} x {coverageHeight:P0} of the monitor";
-                            return true;
-                        }
-
-                        reason = $"decorated window covering only {coverageWidth:P0} x {coverageHeight:P0} of the monitor";
-                        return false;
-                    }
-                }
-            }
-
-            reason = "decorated window (monitor size unknown)";
-            return false;
-        }
-        catch (Exception ex)
-        {
-            // Unknown must not block detection.
-            reason = $"window style could not be read ({ex.Message})";
-            return true;
-        }
-    }
+        => GamePresentationSurface.IsGameSurfaceWindow(hwnd, out reason);
 
 
     /// <summary>
