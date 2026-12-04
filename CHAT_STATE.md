@@ -4015,3 +4015,24 @@ Plus den tidligere hærdning: `OnGamingOverlayClosed` og overlayets `Closed`/`Cl
 
 VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `AA6C1617...`); appen kører (3 processer).
 
+
+## Refaktorering runde 16: MainWindow.xaml.cs delt i partials (2026-12-04)
+
+PROBLEM: `Views/Launcher/MainWindow.xaml.cs` var 1.257 linjer med fem-seks ansvar (felter/ctor, infrastruktur, tray, drag & drop + item-handlers, layout-menuer, game-flow, lukning/exit).
+
+LØSNING (kun kodeflytning; bygget + tabsfriheds-verificeret):
+
+| Fil | Linjer | Indhold |
+|---|---|---|
+| `MainWindow.xaml.cs` | **756** | usings, felter, ctor, infrastruktur (theme, source-init, clamp, log, elevated), Loaded/Activated/Deactivated/KeyDown, `ViewModel_PropertyChanged`, lukning/exit, `OnLocationChanged`, positions-debounce |
+| `MainWindow.Items.cs` | **302** | scroll/drag & drop, item-handlers, context-menu-opening, ikon-menu-punkter |
+| `MainWindow.Layout.cs` | **209** | ikon-pakke, More-knap, arrange/save layout, presets, logo-menu, layout-menuer |
+| `MainWindow.GameFlow.cs` | **104** | `ShowGamingOverlay`, `OnGameLaunched`, `OnShowGamingOverlayRequested`, `OnGameExited`, `OnGamingOverlayClosed` |
+
+Snittene blev lagt ved metode-grænser (linje 495, 760, 932 i den gamle fil), og hver ny partial erklærer `public partial class MainWindow` uden basistype (kun hovedfilen angiver `: Window`).
+
+VERIFIKATION AF TABSFRIHED: 1.090 trimmede ikke-tomme linjer i HEAD-versionen → 1.201 i de fire filer, **0 mangler**; de 111 ekstra er de gentagne using-blokke (31×3) og klassehoveder.
+Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `346748F2...`); appen kører (3 processer).
+
+AFVENTER: brugerens klik-test af launcherens menuer/drag&drop/layout + overlay-flow (adfærden er verificeret identisk i koden).
+
