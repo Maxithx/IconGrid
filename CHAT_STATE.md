@@ -3771,3 +3771,22 @@ KONSEKVENS: et valg på 1700 giver nu **1695 MHz** i spil (5 MHz under valget, a
 
 VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `BDB247C3...` matcher); appen genstartet.
 
+
+## Refaktorering runde 12: GpuTuningHostBase delt i semantiske partials (2026-12-04)
+
+PROBLEM: efter runde 10/11 var `GpuTuningHostBase.cs` 1.424 linjer og `GpuTuningHostBase.GpuUndervolt.cs` 392 linjer — to monolitter uden synlige grænser mellem overview-state, tuning-behaviour, profil-rækker og kurve-graf.
+
+LØSNING (kun kodeflytning, ingen adfærdsændring; bygget efter hvert trin):
+
+| Fil | Linjer | Indhold |
+|---|---|---|
+| `GpuTuningHostBase.cs` | 596 | usings, klasse-declaration, felter + properties (state/API-flade) |
+| `GpuTuningHostBase.Overview.cs` | 132 | livscyklus (`SupportsGpuTuning`, `InitializeGpuTuningHost`, Loaded/Unloaded) + `RefreshHotspot` |
+| `GpuTuningHostBase.Tuning.cs` | 730 | kurve-generering, apply/delete/selection, Afterburner-profilscanning, live-status, link-handlers, helper-metoder |
+| `GpuTuningHostBase.ProfileRows.cs` | 182 | `ProfileRow` + `RefreshProfileRows` + række-handlers |
+| `GpuTuningHostBase.CurveChart.cs` | 226 | `RefreshCurveChart`, `RefreshTargetCurveLine`, kurve-matematik |
+
+VERIFIKATION AF TABSFRIHED (vigtigt ved ren flytning): alle trimmede ikke-tomme linjer fra de to gamle filer blev sammenlignet med de fem nye — **0 linjer mangler** (37 ekstra linjer = gentagne usings/namespace/klassehoveder + 4 header-kommentarer). Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `548122A6...` matcher); appen kører.
+
+NÆSTE SKRIDT (dokumenteret, ikke gjort): `GpuTuningHostBase.Tuning.cs` (730) kan deles yderligere i `.Profiles.cs` (profilscanning, ~287 linjer) og `.Status.cs` (live-status + link-handlers, ~117 linjer), og infrastruktur-helperne `CreateVendorBrush`/`FindHotspotSection`/`FindVisualChild`/`ResolveViewModel`/`OnPropertyChanged` kan flyttes til hovedfilen. Kræver kontrol af doc-kommentar-grænser ved hvert snit.
+
