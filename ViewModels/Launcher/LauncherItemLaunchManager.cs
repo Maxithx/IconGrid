@@ -150,33 +150,42 @@ namespace IconGrid.ViewModels.Launcher
                     {
                         for (var i = 0; i < 120; i++)
                         {
-                            var foundPid = FindAnyGameProcess();
-                            if (foundPid > 0 && foundPid != currentLockedPid)
+                            // A failing scan must not stop the search: without it the game's
+                            // resolution lock is never bound and the display stays switched.
+                            try
                             {
-                                if (currentLockedPid > 0)
+                                var foundPid = FindAnyGameProcess();
+                                if (foundPid > 0 && foundPid != currentLockedPid)
                                 {
-                                    WriteTrace($"[LauncherItemLaunchManager] Found newer game process via FindAnyGameProcess: PID {foundPid}. Re-targeting resolution lock (was PID {currentLockedPid}).");
-                                    if (!svc.RetargetResolutionLock(currentLockedPid, foundPid))
+                                    if (currentLockedPid > 0)
                                     {
-                                        // The lock we knew may not exist (e.g. the launcher had no
-                                        // saved DEVMODE because the display was already at the target
-                                        // resolution when we launched). Fall back to binding the new
-                                        // process directly with the pending original mode if any.
-                                        WriteTrace($"[LauncherItemLaunchManager] Re-target failed (no saved lock for PID {currentLockedPid}); binding PID {foundPid} directly.");
+                                        WriteTrace($"[LauncherItemLaunchManager] Found newer game process via FindAnyGameProcess: PID {foundPid}. Re-targeting resolution lock (was PID {currentLockedPid}).");
+                                        if (!svc.RetargetResolutionLock(currentLockedPid, foundPid))
+                                        {
+                                            // The lock we knew may not exist (e.g. the launcher had no
+                                            // saved DEVMODE because the display was already at the target
+                                            // resolution when we launched). Fall back to binding the new
+                                            // process directly with the pending original mode if any.
+                                            WriteTrace($"[LauncherItemLaunchManager] Re-target failed (no saved lock for PID {currentLockedPid}); binding PID {foundPid} directly.");
+                                            svc.AttachPendingResolution(foundPid);
+                                            svc.WatchProcess(foundPid, Path.GetFileName(item.Path));
+                                        }
+                                    }
+                                    else
+                                    {
+                                        WriteTrace($"[LauncherItemLaunchManager] Found real game process via FindAnyGameProcess: PID {foundPid}. Binding resolution lock.");
+                                        var parsed = DisplayResolutionService.ParseResolution(item.GameResolution);
+                                        if (parsed != null)
+                                            svc.TrySetResolution(parsed.Value.Width, parsed.Value.Height);
                                         svc.AttachPendingResolution(foundPid);
                                         svc.WatchProcess(foundPid, Path.GetFileName(item.Path));
                                     }
+                                    currentLockedPid = foundPid;
                                 }
-                                else
-                                {
-                                    WriteTrace($"[LauncherItemLaunchManager] Found real game process via FindAnyGameProcess: PID {foundPid}. Binding resolution lock.");
-                                    var parsed = DisplayResolutionService.ParseResolution(item.GameResolution);
-                                    if (parsed != null)
-                                        svc.TrySetResolution(parsed.Value.Width, parsed.Value.Height);
-                                    svc.AttachPendingResolution(foundPid);
-                                    svc.WatchProcess(foundPid, Path.GetFileName(item.Path));
-                                }
-                                currentLockedPid = foundPid;
+                            }
+                            catch (Exception ex)
+                            {
+                                WriteTrace($"[LauncherItemLaunchManager] Game-process scan failed (retrying): {ex.Message}");
                             }
 
                             try { await Task.Delay(500).ConfigureAwait(false); }

@@ -916,6 +916,21 @@ public bool IsNvidiaGtx =>
     /// </summary>
     private void RefreshAfterburnerProfiles()
     {
+        // Reading the Afterburner profile files can fail (locked/corrupt .cfg, removed
+        // install). This method is also called from a DispatcherTimer and click handlers,
+        // where an exception would reach the global handler and shut the app down.
+        try
+        {
+            RefreshAfterburnerProfilesCore();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[HardwarePage] RefreshAfterburnerProfiles failed: {ex}");
+        }
+    }
+
+    private void RefreshAfterburnerProfilesCore()
+    {
         var viewModel = ResolveViewModel();
         var noProfileLabel = viewModel?.GpuUndervoltNoProfile ?? "—";
 

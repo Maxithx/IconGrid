@@ -198,9 +198,12 @@ public sealed class HotspotHistoryStore
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(
-                _path,
-                JsonSerializer.Serialize(_entries, new JsonSerializerOptions { WriteIndented = true }));
+            // Temp + move: a crash mid-write must not leave a truncated history file
+            // (it would be silently discarded on the next read).
+            var json = JsonSerializer.Serialize(_entries, new JsonSerializerOptions { WriteIndented = true });
+            var tempPath = _path + ".tmp";
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, _path, overwrite: true);
         }
         catch
         {

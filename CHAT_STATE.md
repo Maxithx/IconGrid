@@ -3497,3 +3497,42 @@ VERIFIKATION (04-12-2026):
 - **Afventer bruger-verifikation:** minimer launcher'en → ikon i tray/overflow (Windows 11 placerer nye ikoner i "skjulte ikoner"-panelet; træk det ud for at pinne) → venstreklik gendanner, højreklik viser menuen.
 
 
+## Dyb review runde 2 (2026-12-04) — crash-sikring + GPU-limit-recovery
+
+DÆKNING (ærlig): **180 .cs-filer / 52.305 linjer**. ~20 filer læst i dybden (~7.000 linjer ≈ 13 %); alle 180 mønster-scannet for 20+ fejlklasser (`.local-state\code-review-scan.ps1` + `code-review-scan2.ps1`). Blinde pletter der stadig er store: `HardwareMonitorAgent` (3.437 linjer, ~20 % læst), `MainViewModel.cs` + `MainViewModel.Overlay.cs` (4.219, ~5 %), `SkinStudioPage.xaml.cs` (1.340, 0 %), `NvmlGpuLimitController` (1.167, ~25 %), `AfterburnerProfileController` (907, 0 %), `WindowLayoutEngine` (870, 0 %), `HardwareInfoProvider` (880, 0 %).
+
+RETTET (fundet i denne runde):
+1. **`DisplayResolutionService` opløsnings-watchdog kunne dø lydløst (høj alvor).** Hele `while`-løkken lå i `Task.Run(async …)` **uden** try/catch. Ét fejltrin (process-opslag, Win32-kald under skærmsskift) stoppede watchdogen → **spillets opløsning blev aldrig gendannet**. Nu: try/catch pr. iteration + log + 1 s retry.
+2. **`LauncherItemLaunchManager` handoff-scan kunne dø lydløst.** Samme mønster i `FindAnyGameProcess`-løkken (120 × 500 ms) → opløsningslåsen blev aldrig bundet. Nu: try/catch pr. iteration.
+3. **`HardwareMonitorAgent`: hele agent-løkken (`while (true)`, ~450 linjer) lå i ét `try` med `catch → return -1`.** Én forbigående LHM/NVML/WMI-fejl eller en låst state-fil **dræbte agenten** (ingen spil-detektion, FPS eller overlay indtil watchdog'en genstartede, op til ~30 s). Nu: try/catch pr. iteration der logger og fortsætter (outer catch beholdt til fatale opstartsfejl).
+4. **`SystemMonitor.FpsTimer_Tick` (DispatcherTimer) uden try/catch** → én dårlig state-læsning ville ramme `App.DispatcherUnhandledException` og **lukke hele launcher'en**. Nu: guardet.
+5. **`RefreshAfterburnerProfiles` læste Afterburner-filer uden for sit try** (begge kopier: `HardwarePage` + `GpuTuningPage`) og kaldes fra bl.a. `DispatcherTimer` og klik-handlers → crash ved låst/korrupt `.cfg`. Nu: guardet wrapper (`…Core()`), fejlen logges.
+6. **`GamingOverlayPage.TestFpsPipelineButton_Click` (async void)** havde `try/finally` men ingen `catch` → kunne lukke appen. Nu: catch der skriver fejlen i detaljeboksen.
+7. **GPU-limit-recovery slettede markøren selv når gendannelsen fejlede.** `RecoverLimitLeftByCrashedSession()` kaldte `TryDeleteRestoreMarker()` **ubetinget** → ved manglende admin/transient NVML-fejl kunne GPU'en blive hængende på nedsat effekt/clock-lock **for evigt** (ingen retry næste start). Nu: markøren beholdes indtil alle værdier (power, temp, fan, clock) er gendannet; ellers logges "kept so the next start can retry".
+8. **GPU-limit-markøren blev skrevet ikke-atomisk** (`File.WriteAllText`) → en crash midt i skrivningen kunne ødelægge den eneste vej til at fortryde et limit. Nu: temp-fil + move.
+
+VERIFIKATION: `dotnet build` 0 fejl/0 advarsler efter hvert trin; deployet til `C:\IconGrid` — SHA256 matcher (`F86F89A2…`); agenten startet via scheduled task efter ændringen → `monitor-state.json` skrevet og **CPU/GPU-temp tilgængelig efter 4,4 s** (før 3,45 s på en koldere kørsel; variationen er LHM-init, ikke regressionen). Ikke committet/pushet endnu.
+
+NÆSTE KANDIDATER (ikke undersøgt færdigt): `MainViewModel.Overlay.cs` (2.111 linjer), `HardwareInfoProvider` (WMI-fejlstier), `AfterburnerProfileController` (fil-skrivning til Afterburners config), `WindowLayoutEngine`/`WindowTrackingService` (vindues-flytning), `UsbCopy`-pipelinen.
+
+
+## Dyb review runde 3 (2026-12-04) — Afterburner-data, Cleanup-stier, atomiske state-filer
+
+RETTET:
+1. **`AfterburnerProfileController` skrev brugerens MSI Afterburner-config ikke-atomisk** (4 steder: V/F-kurve, profil-sletning, stock-profil, `UnlockVoltageControl` i `MSIAfterburner.cfg`). Backup blev taget først (godt), men en crash midt i `File.WriteAllText` kunne efterlade en **afkortet cfg — så Afterburner selv ikke starter**. Nu: `WriteAllTextAtomically()` (temp + move) på alle 4 steder. Backup-navne har fået millisekunder (`yyyyMMdd-HHmmss-fff`) så to writes i samme sekund ikke overskriver hinandens backup.
+2. **`CleanupService` pegede på `%APPDATA%` i stedet for `%APPDATA%\IconGrid`** for de fire IconGrid-mål (trace.log, error.log, afterburner-backups, config-backups). Cleanup-siden fandt derfor intet — og kunne i teorien matche en **fremmed apps `trace.log`** der lå direkte i Roaming. Nu: `iconGridAppData = Path.Combine(appData, "IconGrid")`.
+3. **`HotspotHistoryStore` og `ExternalGameRegistry` skrev ikke-atomisk** → en crash midt i skrivning kunne ødelægge hotspot-historikken / external-games-registret. Nu: temp + move.
+
+GENNEMGÅET UDEN FUND (positivt):
+- `MainViewModel.Overlay.cs` (2.111 linjer): **ingen** timers eller event-abonnementer → ingen lækage-risk der.
+- `GamingOverlayWindow`: alle 4 DispatcherTimers stoppes, `SystemEvents.DisplaySettingsChanged` og VM-events afmeldes i `Closed` → korrekt oprydning.
+- `WindowLayoutEngine.ArrangeWindows`: hele arrangements-løkken ligger i try/catch der logger → kan ikke crashe appen.
+- `CleanupService`: allowlistede stier, `AttributesToSkip = ReparsePoint` (springer junctions over), sletter kun filer (aldrig mapper), per-fil try/catch → sikker konstruktion.
+- `HardwareInfoProvider.LoadOverview` kaldes **kun** via `Task.Run` i `HardwareOverviewCache` → ingen WMI-frys på UI-tråden.
+- `Helpers/UsbCopy` + `MultiWorkerCopyService` findes **ikke** i denne branch (kun omtalt i ældre noter) → intet at gennemgå.
+
+DÆKNING NU: ~17 % af kodebasen læst i dybden (var ~13 %), 100 % mønster-scannet. Stadig store blinde pletter: `HardwareMonitorAgent` (3.437, ~20 %), `MainViewModel.cs` (2.108, ~5 %), `SkinStudioPage` (1.340, 0 %), `NvmlGpuLimitController` (1.167, ~30 %), `AfterburnerProfileController` (907, ~30 %), `HardwareInfoProvider` (880, ~10 %).
+
+VERIFIKATION: `dotnet build` 0 fejl/0 advarsler efter hvert trin; deployet til `C:\IconGrid` — SHA256 matcher (`2C974695…`); rygende test `IconGrid.exe --startup-launch` kørt ~14 s uden crash; ingen processer efterladt. Ikke committet/pushet endnu.
+
+

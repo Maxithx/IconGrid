@@ -399,7 +399,7 @@ public sealed class AfterburnerProfileController
                 coreOffset,
                 memoryOffset);
             var updated = ReplaceProfileSection(text, profileNumber, section);
-            File.WriteAllText(path, updated);
+            WriteAllTextAtomically(path, updated);
 
             var message =
                 $"Tuning curve written to Afterburner profile {profileNumber}: " +
@@ -492,7 +492,7 @@ public sealed class AfterburnerProfileController
 
             var backupPath = WriteBackup(path);
             lines.RemoveRange(start, end - start);
-            File.WriteAllText(path, string.Join(Environment.NewLine, lines).TrimEnd() + Environment.NewLine);
+            WriteAllTextAtomically(path, string.Join(Environment.NewLine, lines).TrimEnd() + Environment.NewLine);
 
             if (wasRunning)
             {
@@ -548,7 +548,7 @@ public sealed class AfterburnerProfileController
 
             var backupPath = WriteBackup(path);
             var section = BuildProfileSection(text, profileNumber, curveHex);
-            File.WriteAllText(path, ReplaceProfileSection(text, profileNumber, section));
+            WriteAllTextAtomically(path, ReplaceProfileSection(text, profileNumber, section));
 
             var message =
                 $"Stock profile written to Afterburner profile {profileNumber} " +
@@ -729,6 +729,18 @@ public sealed class AfterburnerProfileController
         return string.Join(Environment.NewLine, lines);
     }
 
+    /// <summary>
+    /// Replaces a file through a temp file + rename. A crash mid-write must never leave the
+    /// user's MSI Afterburner configuration truncated: the backup alone is not enough, because
+    /// a half-written cfg makes Afterburner itself fail to start.
+    /// </summary>
+    private static void WriteAllTextAtomically(string path, string content)
+    {
+        var tempPath = path + ".icongrid-tmp";
+        File.WriteAllText(tempPath, content);
+        File.Move(tempPath, path, overwrite: true);
+    }
+
     private static string WriteBackup(string path)
     {
         var folder = Path.Combine(
@@ -838,9 +850,9 @@ public sealed class AfterburnerProfileController
                 return;
             }
 
-            var backupPath = cfgPath + ".bak-icongrid-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var backupPath = cfgPath + ".bak-icongrid-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
             File.Copy(cfgPath, backupPath, true);
-            File.WriteAllText(cfgPath, updated);
+            WriteAllTextAtomically(cfgPath, updated);
             _log?.Invoke($"Unlocked Afterburner voltage control (backup: {backupPath}).");
         }
         catch (Exception ex)

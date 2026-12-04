@@ -1054,6 +1054,10 @@ namespace IconGrid.Helpers
 
         private void FpsTimer_Tick(object? sender, EventArgs e)
         {
+            // DispatcherTimer: an exception here reaches the global handler and shuts the
+            // launcher down, so a bad state read must never escape this tick.
+            try
+            {
             UpdateClock();
 
             var nativeFpsState = NativeFpsSharedMemory.TryRead();
@@ -1194,6 +1198,11 @@ namespace IconGrid.Helpers
             FrameTimeStatus = _targetFpsValue.Value > 0
                 ? $"{1000.0 / _targetFpsValue.Value:F1}"
                 : "--";
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[SystemMonitor] FpsTimer_Tick failed: {ex}");
+            }
         }
 
         private static string ReadSharedTextFile(string path)

@@ -404,6 +404,11 @@ public static class HardwareMonitorAgent
 
             while (true)
             {
+                // One failing iteration (a transient LibreHardwareMonitor/NVML/WMI error, a
+                // locked state file, ...) must not end the agent: exiting here stops game
+                // detection, FPS and the overlay until the launcher's watchdog restarts it.
+                try
+                {
                 var loopStartedTicks = Stopwatch.GetTimestamp();
                 if (shutdownEvent?.WaitOne(0) == true)
                 {
@@ -853,6 +858,19 @@ public static class HardwareMonitorAgent
                 if (remainingMs > 0)
                 {
                     Thread.Sleep((int)remainingMs);
+                }
+                }
+                catch (Exception ex)
+                {
+                    log?.Invoke($"Hardware monitor loop iteration failed (continuing): {ex.Message}");
+                    try
+                    {
+                        Thread.Sleep(SnapshotIntervalMs);
+                    }
+                    catch
+                    {
+                        // ignore
+                    }
                 }
             }
 

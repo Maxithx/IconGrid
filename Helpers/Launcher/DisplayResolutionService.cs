@@ -333,16 +333,70 @@ namespace IconGrid.Helpers.Launcher
             {
                 while (!token.IsCancellationRequested)
                 {
-                    if (watchPid > 0 && IsProcessAlive(watchPid, watchStartFileTimeUtc))
+                    // One unexpected exception (an unreadable process, a Win32 call that
+                    // fails while the display is switching, ...) must not kill this loop:
+                    // that would leave the game's resolution applied after the game exits.
+                    try
                     {
-                        // The watched process is alive. When we see it with a real
-                        // game-sized visible window, the game is confirmed running —
-                        // a later exit of all processes with this exe is a REAL game
-                        // close, and the resolution must be restored immediately.
-                        if (!_hasSeenGameRunning && HasVisibleGameWindow(watchPid))
+                        if (watchPid > 0 && IsProcessAlive(watchPid, watchStartFileTimeUtc))
                         {
-                            _hasSeenGameRunning = true;
-                            WriteTrace($"[DisplayResolutionService] Game window confirmed for PID {watchPid}; marking session as game-running.");
+                            // The watched process is alive. When we see it with a real
+                            // game-sized visible window, the game is confirmed running —
+                            // a later exit of all processes with this exe is a REAL game
+                            // close, and the resolution must be restored immediately.
+                            if (!_hasSeenGameRunning && HasVisibleGameWindow(watchPid))
+                            {
+                                _hasSeenGameRunning = true;
+                                WriteTrace($"[DisplayResolutionService] Game window confirmed for PID {watchPid}; marking session as game-running.");
+                            }
+
+                            try
+                            {
+                                await Task.Delay(1000, token).ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                return;
+                            }
+
+                            continue;
+                        }
+
+                        // The watched process is gone. Re-target to any process with the
+                        // same executable name — the game may be an updater/launcher
+                        // chain that restarts itself (PathOfExile, Division 2, COD).
+                        var sessionPid = FindHandoffProcess(watchPid, executableName);
+                        if (sessionPid > 0)
+                        {
+                            var sessionIdentity = ResolveProcessIdentity(sessionPid);
+                            if (sessionIdentity != null)
+                            {
+                                watchPid = sessionIdentity.Value.Pid;
+                                watchStartFileTimeUtc = sessionIdentity.Value.StartFileTimeUtc;
+                                WriteTrace($"[DisplayResolutionService] Launch session continued by process PID {watchPid} (same executable); keeping the resolution locked.");
+                                continue;
+                            }
+                        }
+
+                        // No process with the game's executable name is alive.
+                        if (_hasSeenGameRunning)
+                        {
+                            // The game actually ran and has now fully exited — restore
+                            // the original resolution immediately (normal close).
+                            WriteTrace($"[DisplayResolutionService] Game session confirmed running and exited; restoring resolution.");
+                            RestoreResolution(rootProcessId);
+                            return;
+                        }
+
+                        // The game was never observed running (update check / launcher
+                        // chain / aborted launch). Keep the lock until the game appears
+                        // or the absolute safety limit expires. This is NOT a grace
+                        // period — a real game start + exit restores immediately.
+                        if (DateTime.UtcNow - _sessionStartedAtUtc > AbsoluteResolutionHoldLimit)
+                        {
+                            WriteTrace($"[DisplayResolutionService] No game window appeared within {AbsoluteResolutionHoldLimit.TotalMinutes:F0} min of launch; restoring resolution.");
+                            RestoreResolution(rootProcessId);
+                            return;
                         }
 
                         try
@@ -353,54 +407,22 @@ namespace IconGrid.Helpers.Launcher
                         {
                             return;
                         }
-
-                        continue;
-                    }
-
-                    // The watched process is gone. Re-target to any process with the
-                    // same executable name — the game may be an updater/launcher
-                    // chain that restarts itself (PathOfExile, Division 2, COD).
-                    var sessionPid = FindHandoffProcess(watchPid, executableName);
-                    if (sessionPid > 0)
-                    {
-                        var sessionIdentity = ResolveProcessIdentity(sessionPid);
-                        if (sessionIdentity != null)
-                        {
-                            watchPid = sessionIdentity.Value.Pid;
-                            watchStartFileTimeUtc = sessionIdentity.Value.StartFileTimeUtc;
-                            WriteTrace($"[DisplayResolutionService] Launch session continued by process PID {watchPid} (same executable); keeping the resolution locked.");
-                            continue;
-                        }
-                    }
-
-                    // No process with the game's executable name is alive.
-                    if (_hasSeenGameRunning)
-                    {
-                        // The game actually ran and has now fully exited — restore
-                        // the original resolution immediately (normal close).
-                        WriteTrace($"[DisplayResolutionService] Game session confirmed running and exited; restoring resolution.");
-                        RestoreResolution(rootProcessId);
-                        return;
-                    }
-
-                    // The game was never observed running (update check / launcher
-                    // chain / aborted launch). Keep the lock until the game appears
-                    // or the absolute safety limit expires. This is NOT a grace
-                    // period — a real game start + exit restores immediately.
-                    if (DateTime.UtcNow - _sessionStartedAtUtc > AbsoluteResolutionHoldLimit)
-                    {
-                        WriteTrace($"[DisplayResolutionService] No game window appeared within {AbsoluteResolutionHoldLimit.TotalMinutes:F0} min of launch; restoring resolution.");
-                        RestoreResolution(rootProcessId);
-                        return;
-                    }
-
-                    try
-                    {
-                        await Task.Delay(1000, token).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
                         return;
+                    }
+                    catch (Exception ex)
+                    {
+                        WriteTrace($"[DisplayResolutionService] Resolution watchdog error (retrying): {ex.Message}");
+                        try
+                        {
+                            await Task.Delay(1000, token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            return;
+                        }
                     }
                 }
             }, token);

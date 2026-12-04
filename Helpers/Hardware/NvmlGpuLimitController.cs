@@ -917,6 +917,11 @@ public sealed class NvmlGpuLimitController : IDisposable
             var currentIsOurs = nvmlDeviceGetPowerManagementLimit(_device, out var currentMw) != NvmlSuccess
                                 || currentMw == state.AppliedPowerMw;
 
+            // Only drop the marker once every value was actually restored. Deleting it after a
+            // failed restore (no admin rights, transient NVML error) would strand the card on
+            // the lowered limits forever, because the next start would have nothing to recover.
+            var restoreComplete = true;
+
             if (currentIsOurs)
             {
                 var rc = nvmlDeviceSetPowerManagementLimit(_device, state.OriginalPowerMw);
@@ -936,6 +941,7 @@ public sealed class NvmlGpuLimitController : IDisposable
                 }
                 else
                 {
+                    restoreComplete = false;
                     _log?.Invoke($"Could not restore the GPU power limit left by a previous session: {Describe(rc)}.");
                 }
             }
@@ -947,6 +953,7 @@ public sealed class NvmlGpuLimitController : IDisposable
             if (state.FanBoostApplied && FanControlSupported &&
                 !TryRestoreFanControl(out var fanError))
             {
+                restoreComplete = false;
                 _log?.Invoke($"Could not restore the GPU fan control left by a previous session: {fanError}.");
             }
 
@@ -962,11 +969,19 @@ public sealed class NvmlGpuLimitController : IDisposable
                 }
                 else
                 {
+                    restoreComplete = false;
                     _log?.Invoke($"Could not release the GPU clock ceiling left by a previous session: {Describe(clockRc)}.");
                 }
             }
 
-            TryDeleteRestoreMarker();
+            if (restoreComplete)
+            {
+                TryDeleteRestoreMarker();
+            }
+            else
+            {
+                _log?.Invoke("The GPU limit marker was kept so the next start can retry the restore.");
+            }
         }
         catch (Exception ex)
         {
@@ -1002,7 +1017,13 @@ public sealed class NvmlGpuLimitController : IDisposable
                 CapturedAtUtc = DateTime.UtcNow
             };
 
-            File.WriteAllText(_restoreMarkerPath, JsonConvert.SerializeObject(state, Formatting.Indented));
+            var json = JsonConvert.SerializeObject(state, Formatting.Indented);
+
+            // Write-to-temp + move: a crash mid-write must not leave a truncated marker,
+            // because that marker is the only way to undo a lowered power/clock limit.
+            var tempPath = _restoreMarkerPath + ".tmp";
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, _restoreMarkerPath, overwrite: true);
         }
         catch (Exception ex)
         {

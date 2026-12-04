@@ -47,6 +47,11 @@ namespace IconGrid.Helpers.Maintenance
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
+            // IconGrid's own files live in %APPDATA%\IconGrid. Pointing the targets at
+            // %APPDATA% directly meant the trace/error/backup cleanup silently found nothing
+            // (and could match an unrelated app's trace.log that happened to sit there).
+            var iconGridAppData = Path.Combine(appData, "IconGrid");
+
             return new[]
             {
                 new CleanupTargetDefinition(
@@ -66,22 +71,22 @@ namespace IconGrid.Helpers.Maintenance
                     Patterns: new[] { "*" }),
                 new CleanupTargetDefinition(
                     CleanupTargetKind.IconGridTraceLog,
-                    appData,
+                    iconGridAppData,
                     Recursive: false,
                     Patterns: new[] { "trace.log" }),
                 new CleanupTargetDefinition(
                     CleanupTargetKind.IconGridErrorLog,
-                    appData,
+                    iconGridAppData,
                     Recursive: false,
                     Patterns: new[] { "error.log" }),
                 new CleanupTargetDefinition(
                     CleanupTargetKind.IconGridAfterburnerBackups,
-                    appData,
+                    iconGridAppData,
                     Recursive: false,
                     Patterns: new[] { "afterburner-profile-backup-*.cfg" }),
                 new CleanupTargetDefinition(
                     CleanupTargetKind.IconGridConfigBackups,
-                    appData,
+                    iconGridAppData,
                     Recursive: false,
                     Patterns: new[] { "config.json.bak-*" })
             };

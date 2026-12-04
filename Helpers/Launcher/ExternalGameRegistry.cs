@@ -185,7 +185,11 @@ namespace IconGrid.Helpers.Launcher
             {
                 Directory.CreateDirectory(_configManager.BaseDirectory);
                 var json = JsonSerializer.Serialize(_entries, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
-                File.WriteAllText(_registryPath, json);
+
+                // Temp + move: a crash mid-write must not leave a truncated registry.
+                var tempPath = _registryPath + ".tmp";
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, _registryPath, overwrite: true);
             }
             catch
             {

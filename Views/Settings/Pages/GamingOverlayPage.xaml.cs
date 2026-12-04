@@ -637,6 +637,12 @@ namespace IconGrid.Views
 
                 await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(10));
             }
+            catch (Exception ex)
+            {
+                // async void: an exception here would reach the global handler and shut the
+                // whole launcher down. Report it in the details box instead.
+                FpsSetupDetailsText = $"FPS pipeline test failed: {ex.Message}";
+            }
             finally
             {
                 viewModel.GamingOverlaySimulateTelemetry = previousSimulation;
