@@ -4036,3 +4036,74 @@ Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `346748F2...`); app
 
 AFVENTER: brugerens klik-test af launcherens menuer/drag&drop/layout + overlay-flow (adfærden er verificeret identisk i koden).
 
+
+## Refaktorering runde 17: MainViewModel.Overlay.cs delt i 7 partials (2026-12-04)
+
+PROBLEM: `ViewModels/MainViewModel.Overlay.cs` var 2.111 linjer (den største fil i projektet) med alt fra indholds-toggles til GPU-undervolt og hotspot-alarm.
+
+LØSNING (kun kodeflytning; bygget + tabsfriheds-verificeret):
+
+| Fil | Linjer | Indhold |
+|---|---|---|
+| `MainViewModel.Overlay.cs` | **208** (−1.903) | usings, klasse, positions-preset, indholds-toggles (clock/net/cpu/gpu/fps/gpuclock/frametime + divider-synlighed), skin-properties |
+| `MainViewModel.Overlay.Blueprint.cs` | **336** | blueprint-state, undo-stak, JSON-apply/reset, modul tilføj/fjern/flyt/egenskaber |
+| `MainViewModel.Overlay.Layers.cs` | **397** | lag-panel-liste, lærred (canvas), gruppe-orientering/position/bar-størrelse |
+| `MainViewModel.Overlay.Groups.cs` | **340** | gruppe-CRUD, chrome-lag, synlighed/lås/sammenklap, `MoveGamingOverlayModuleBefore`, `RemoveGamingOverlayGroup` |
+| `MainViewModel.Overlay.SkinStudio.cs` | **404** | chrome-blokke, opacity, snippets/templates, gauge split/merge, `CommitBlueprintLayout`, `GamingOverlayLayoutBlocks` |
+| `MainViewModel.Overlay.GpuSettings.cs` | **326** | launcher-adfærd ved spil, auto-show/auto-close, GPU power saving, undervolt-indstillinger |
+| `MainViewModel.Overlay.HotspotAndScale.cs` | **182** | hotspot-alarm (state/tekst/demo) + scale pr. opløsning |
+
+Snittene ligger ved doc-kommentar-grænser (207, 529, 912, 1238, 1629, 1942 i den gamle fil), og hver ny partial erklærer `public partial class MainViewModel` uden basistype.
+
+VERIFIKATION AF TABSFRIHED: 1.837 trimmede ikke-tomme linjer → 1.915, **0 mangler** (78 ekstra = 6 × using/klasse-hoveder).
+Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `5839A9B8...`); appen kører (3 processer).
+
+AFVENTER: klik-test af Gaming Overlay-siden (toggles, placering, størrelse), Skin Studio (lag-panel, grupper, snippets, gauge split/merge) og hotspot-alarmen.
+
+
+### Hotspot-alarm rystede gaming overlayet (2026-12-04)
+
+BRUGER-RAPPORT: når hotspot-alarm-animationen kører (slider ind/ud), ryster hele gaming overlayet.
+
+ÅRSAG: alarm-animationen (~420 ms) opdaterede rammen ~60×/s via `UpdateOverlayMetrics()`, som gør det i **to trin**: først `Width` (WPF layout) og derefter en rettelse af `Left` (right-edge-kompensation) — og til sidst `ApplyPositionPreset()`, der anker igen. De to positioner er ikke identiske, så bjælken hoppede frem/tilbage hver frame. `OverlayRoot_SizeChanged` schedulede samtidig endnu en metrics-kørsel, så der var to kilder til samme frame.
+
+FIX (`Views/Launcher/GamingOverlayWindow.xaml.cs`):
+- Ny `ApplyAlertFrameAtomic()`: sætter `_suppressLocationSave`, kalder `ApplyWindowSize()` og derefter `ApplyPresetGeometryAtomic()`, som laver **ét** `SetWindowPos` med både størrelse og position (samme teknik som ved scale-settling).
+- Alarm-timeren (16 ms, ~420 ms) bruger nu `ApplyAlertFrameAtomic()` pr. frame i stedet for `UpdateOverlayMetrics()`.
+- Når animationen slutter, køres `UpdateOverlayMetrics()` + `ApplyPositionPreset()` **én** gang, så Custom-placeringer får right-edge-kompensationen.
+- `OverlayRoot_SizeChanged` ignorerer events mens alarm-timeren kører (ingen konkurrerende frame-opdatering).
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `9030B47D...`); appen kører (3 processer). Afventer brugerens test af demo-animationen.
+
+
+### Hotspot-alarm rystede stadig — nu med plads-reservation i stedet for per-frame resize (2026-12-04)
+
+OPFØLGNING: den første "atomiske frame"-tilgang fjernede ikke rystelsen.
+
+ÆGTE ÅRSAG: alarmen animerer `MaxWidth` **inde i baren** (`GamingOverlayBar.xaml`: `DoubleAnimation Storyboard.TargetProperty="MaxWidth" To="230"`, 0,28 s). Bjælkens indhold bliver altså bredere **hver animation-frame**, så vinduet skal følge med hver frame — og fordi overlayet er højre-ankret, betyder det at `Left` ændres hver frame. To positioner (right-edge-kompensation + preset-ankring) kæmpede pr. frame ⇒ rysten.
+
+NY LØSNING (`Views/Launcher/GamingOverlayWindow.xaml.cs`) — **ingen resize under animationen**:
+- `ScheduleAlertMetricsUpdates()` reserverer nu pladsen **én gang** når alarmen bliver synlig: `Width += (230 + 10) * scale`, anvendt i **ét** `SetWindowPos` (`ApplyPresetGeometryAtomic`).
+- Mens alarmen er synlig animerer den inde i det allerede udvidede vindue → bjælken står helt stille.
+- Når alarmen skjules, ventes `AlertCollapseDurationMs` (320 ms = collapse-animationen), og derefter frigives pladsen med én ny atomisk opdatering.
+- Nye guards: `_alertFrameReserved` blokerer `UpdateOverlayMetrics()` (og dermed alle indholds-drevne resize-forsøg) fra reservation til frigivelse.
+- Nye konstanter: `AlertMaxWidthDip = 230`, `AlertMarginDip = 10`, `AlertCollapseDurationMs = 320`.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `A5BA5017...`); appen kører.
+
+
+### Overlay-flicker/rystelse: FAST ramme i stedet for resize pr. frame (2026-12-04) — ENDELIG LØSNING
+
+TRACE-BEVIS: over 6 minutter blev `ApplyWindowSize` kaldt **737** gange og `SetWindowPos (atomic)` **685** gange (~2/sek.) — fordi FPS/clock-teksten skifter bredde hele tiden, og hver ændring resizede vinduet. Et `AllowsTransparency`-vindue er et **layered window**, og hver resize = fuld repaint ⇒ flicker; kombineret med alarmens egen bredde-animation ⇒ rysten.
+
+LØSNING (`Views/Launcher/GamingOverlayWindow.xaml.cs`):
+1. **Fast ramme:** `_stableFrameWidth` = indholdsbredde + `(230 + 10) × scale` (alarm-headroom), kun **grow-only**. Vinduet resizes derfor ikke længere når tallene skifter — der er plads til hele alarm-animationen på forhånd.
+2. **Baren strækkes ikke:** `OverlayRoot.HorizontalAlignment` sættes efter preset (Left/Center/Right, og **Left for Custom**, så en manuelt placeret bar ikke skrider ind i headroomet).
+3. **Frosset under alarmen:** `_stableFrameWidth` opdateres ikke mens `GamingOverlayHotspotAlertVisible` er true (alarmen animerer ind i det reserverede område), hvilket fjernede de sidste små rystelser.
+4. `ApplyScaleSettled()` nulstiller `_stableFrameWidth`, så et nyt scale trin genberegner rammen.
+5. Al den gamle alarm-per-frame-mekanik er fjernet: `ScheduleAlertMetricsUpdates()` er nu en no-op (stopper kun timeren), `ApplyAlertReservation`/`_alertFrameReserved` er slettet.
+
+MÅLT EFTER FIX (30 sek.): **17** `ApplyWindowSize` (~0,6/sek., nu uden effekt når bredden er stabil), **0** `SetWindowPos (atomic)`, **0** `ApplyPositionPreset` — overlayet bliver ikke længere flyttet eller resized under drift.
+
+BRUGER-FEEDBACK: "det er meget bedre nu vil jeg sige, det er minimalt rystelser nu" → derefter frosset ramme under alarmen som sidste justering.
+

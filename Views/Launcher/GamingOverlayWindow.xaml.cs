@@ -49,12 +49,30 @@ namespace IconGrid.Views
         private const double DefaultActionButtonHeight = 32.0;
         private const double PopupRowSpacing = 8.0;
         private const double DisplayChangeSettleDelayMs = 400.0;
+
+        /// <summary>Maximum width the hotspot alert expands to (DIP), matching the storyboard.</summary>
+        private const double AlertMaxWidthDip = 230.0;
+        /// <summary>Left margin the alert animates in with (DIP).</summary>
+        private const double AlertMarginDip = 10.0;
+        /// <summary>How long the alert collapse animation runs before the frame shrinks again.</summary>
+        private const int AlertCollapseDurationMs = 320;
         private readonly MainViewModel _viewModel;
         private bool _isScaleMenuOpen;
         private bool _isDraggingPopupScaleSlider;
         private bool _pendingOverlayMetricsUpdate;
         private bool _overlayMetricsUpdateScheduled;
         private System.Windows.Threading.DispatcherTimer? _alertMetricsTimer;
+
+        /// <summary>
+        /// True while the hotspot alert owns the frame width (from the moment it reserves room
+        /// until its collapse animation has finished). No other code may resize the frame then,
+        /// otherwise the overlay shakes.
+        /// </summary>
+        /// <summary>
+        /// Frame width that is kept stable while the overlay runs (content + hotspot alert room).
+        /// Resizing a layered window on every content change caused flicker and shaking.
+        /// </summary>
+        private double _stableFrameWidth;
         private System.Windows.Threading.DispatcherTimer? _displayChangeTimer;
         private HwndSource? _hwndSource;
         private bool _suppressLocationSave;
@@ -353,11 +371,59 @@ namespace IconGrid.Views
             var scaledWidth = GetOverlayScaledWidth();
             if (scaledWidth > 0)
             {
+                // Keep the bar itself content-sized and flush to its anchored side; only the
+                // WINDOW is wider (transparent headroom for the hotspot alert). Without this the
+                // background would stretch into the reserved space and look wider than before.
+                if (OverlayBar?.OverlayRoot is { } barRoot)
+                {
+                    var alignment = ParsePositionPreset(_viewModel.GamingOverlayPositionPreset) switch
+                    {
+                        GamingOverlayPositionPreset.TopLeft or GamingOverlayPositionPreset.BottomLeft
+                            => System.Windows.HorizontalAlignment.Left,
+                        GamingOverlayPositionPreset.TopCenter or GamingOverlayPositionPreset.BottomCenter
+                            => System.Windows.HorizontalAlignment.Center,
+                        // Custom: the window sits at the position the user dragged it to, so the bar
+                        // must stay at the window's left edge instead of sliding into the headroom.
+                        GamingOverlayPositionPreset.Custom => System.Windows.HorizontalAlignment.Left,
+                        _ => System.Windows.HorizontalAlignment.Right
+                    };
+
+                    if (barRoot.HorizontalAlignment != alignment)
+                    {
+                        barRoot.HorizontalAlignment = alignment;
+                    }
+                }
+
+                // A fixed frame: the window is sized ONCE from the content plus room for the
+                // hotspot alert, and only ever grows. Resizing a layered (AllowsTransparency)
+                // window repaints it, so resizing on every FPS/clock text change made the whole
+                // overlay flicker and shake. The bar is right-aligned inside the frame, so the
+                // extra space is invisible (transparent) and the content never clips.
+                var alertHeadroom = (AlertMaxWidthDip + AlertMarginDip) * scale;
+                var desired = scaledWidth + alertHeadroom;
+
+                // While the alert is visible its own animation makes the content grow frame by
+                // frame; growing the frame along with it caused the last visible jitter. The
+                // headroom is already reserved, so the frame is frozen until the alert collapses.
+                if (!_viewModel.GamingOverlayHotspotAlertVisible && desired > _stableFrameWidth)
+                {
+                    _stableFrameWidth = desired;
+                }
+
+                var frameWidth = _stableFrameWidth;
+
                 // MinWidth must be lowered BEFORE Width, otherwise WPF refuses to
                 // shrink the frame below the previous (popup-sized) minimum and the
                 // invisible window keeps the wider size after the menu closes.
-                MinWidth = scaledWidth;
-                Width = scaledWidth;
+                if (Math.Abs(MinWidth - frameWidth) > 0.1)
+                {
+                    MinWidth = frameWidth;
+                }
+
+                if (Math.Abs(Width - frameWidth) > 0.1)
+                {
+                    Width = frameWidth;
+                }
             }
 
             // Position is owned by ApplyPositionPreset() in preset mode and by the user's
@@ -406,6 +472,13 @@ namespace IconGrid.Views
 
         private void OverlayRoot_SizeChanged(object sender, SizeChangedEventArgs e)
         {
+            // While the hotspot alert animates, the alert timer owns the frame updates (atomic,
+            // shake-free). Scheduling a normal metrics pass here would fight it.
+            if (_alertMetricsTimer != null)
+            {
+                return;
+            }
+
             // The hotspot alert grows/shrinks inside the bar. Resize the host window
             // after layout so the right edge stays anchored while the left edge glides.
             if (_overlayMetricsUpdateScheduled)
@@ -423,32 +496,15 @@ namespace IconGrid.Views
                 System.Windows.Threading.DispatcherPriority.Background);
         }
 
+        /// <summary>
+        /// The hotspot alert animates inside the fixed overlay frame (see _stableFrameWidth), so
+        /// no per-frame resize is needed. Resizing the layered window during the animation is
+        /// exactly what made the overlay shake and flicker.
+        /// </summary>
         private void ScheduleAlertMetricsUpdates()
         {
-            var dispatcher = System.Windows.Application.Current?.Dispatcher;
-            if (dispatcher == null)
-            {
-                return;
-            }
-
             _alertMetricsTimer?.Stop();
-            var startedAt = DateTime.UtcNow;
-            _alertMetricsTimer = new System.Windows.Threading.DispatcherTimer(
-                TimeSpan.FromMilliseconds(16),
-                System.Windows.Threading.DispatcherPriority.Render,
-                (_, _) =>
-                {
-                    if ((DateTime.UtcNow - startedAt).TotalMilliseconds > 420)
-                    {
-                        _alertMetricsTimer?.Stop();
-                        _alertMetricsTimer = null;
-                    }
-
-                    UpdateOverlayMetrics();
-                },
-                dispatcher);
-            _alertMetricsTimer.Start();
-            UpdateOverlayMetrics();
+            _alertMetricsTimer = null;
         }
 
         private void UpdateOverlayMetrics()
@@ -792,6 +848,10 @@ namespace IconGrid.Views
         {
             _scaleDebounceTimer?.Stop();
             _scaleDebounceTimer = null;
+
+            // A new scale needs a new frame size: drop the cached width so ApplyWindowSize
+            // recomputes it (grow-only otherwise keeps the old scale's width).
+            _stableFrameWidth = 0;
             LogTrace($"[GamingOverlay] ApplyScaleSettled: scale={_viewModel.GamingOverlayUiScale:F3} Left={Left:F1} Top={Top:F1} Width={Width:F1} preset={_viewModel.GamingOverlayPositionPreset}");
 
             // Full resize + atomic reposition via SetWindowPos so DWM never shows
