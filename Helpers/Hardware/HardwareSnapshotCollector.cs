@@ -14,6 +14,12 @@ public sealed class HardwareSnapshotCollector : IDisposable
     private double? _cpuUsageEma;
     private string? _gpuName;
 
+    // PawnIO presence does not change while IconGrid runs, and the check enumerates every
+    // process on the machine. Re-check only occasionally instead of on every snapshot.
+    private static readonly TimeSpan PawnIoCheckInterval = TimeSpan.FromMinutes(5);
+    private bool? _pawnIoInstalled;
+    private DateTime _pawnIoCheckedUtc = DateTime.MinValue;
+
     public HardwareSnapshotCollector()
     {
         _computer = new Computer
@@ -34,14 +40,24 @@ public sealed class HardwareSnapshotCollector : IDisposable
 
     public HardwareMonitorSnapshot Capture()
     {
-        var pawnIoAvailable = false;
-        try
+        // The PawnIO probe enumerates every running process, so it used to add a full
+        // process scan to the 1 Hz capture loop AND to the very first snapshot — which is
+        // exactly the snapshot that makes CPU/GPU temperatures appear in the launcher.
+        if (!_pawnIoInstalled.HasValue || DateTime.UtcNow - _pawnIoCheckedUtc > PawnIoCheckInterval)
         {
-            pawnIoAvailable = PawnIoHelper.IsPawnIoInstalled();
+            try
+            {
+                _pawnIoInstalled = PawnIoHelper.IsPawnIoInstalled();
+            }
+            catch
+            {
+                _pawnIoInstalled = false;
+            }
+
+            _pawnIoCheckedUtc = DateTime.UtcNow;
         }
-        catch
-        {
-        }
+
+        var pawnIoAvailable = _pawnIoInstalled == true;
         // One sensor update per snapshot. Calling Accept() inside every helper
         // updated all CPU/GPU/motherboard sensors six times per capture, which
         // took ~500 ms and kept a full core busy.

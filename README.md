@@ -137,6 +137,17 @@ When a game is launched (from IconGrid or detected externally via the FPS pipeli
 
 This applies to games launched both **from IconGrid** and **externally** (Steam, Uplay, EAC, etc.) — the elevated FPS agent detects the tracked process.
 
+### Minimising the launcher (tray icon)
+
+The launcher is a floating bar with no taskbar button, so the minimise button sends it to the **notification area** instead of the taskbar:
+
+- A tray icon appears next to the clock (on Windows 11 it starts in the hidden-icons flyout — drag it out to pin it).
+- **Left click** the tray icon to bring the launcher back.
+- **Right click** for **Open IconGrid**, **Settings** and **Exit IconGrid**.
+- The icon disappears as soon as the launcher is visible again, and it is cleaned up on exit.
+
+Games that use the *Minimize to taskbar* launcher behavior still minimise to the taskbar (that setting is respected); the tray icon is the path for the launcher's own minimise button and for any other minimise of the floating bar.
+
 ### Recommended game display mode
 
 - Use **Fullscreen Windowed** (borderless) for the best overlay experience.
@@ -399,7 +410,16 @@ A game shows hundreds of MB to several GB while it is focused, and collapses to 
 
 ### Important Windows requirement
 
-The installer automatically adds the installing Windows user to `Performance Log Users` (Danish: `Brugere af ydelseslog`) for ETW/FPS access. Sign out/in or reboot once after installation so the new group membership is active. Portable-ZIP users can use **Run FPS setup fix (Admin)** on the Gaming Overlay page.
+FPS capture uses ETW, which Windows only allows for an elevated process or a member of `Performance Log Users` (Danish: `Brugere af ydelseslog`).
+
+The installer runs the whole setup automatically and verifies it:
+
+- It adds the installing Windows user to `Performance Log Users` (by SID `S-1-5-32-559`, so localized group names do not matter) as a fallback for non-elevated runs.
+- It immediately runs an elevated ETW probe and reports the result in the setup wizard. IconGrid starts its FPS agent with administrator rights, so when the probe succeeds **FPS works right away — no sign-out or reboot is required**.
+- Only if that probe fails does the wizard tell you to sign out/in once (a Windows group change reaches the user token only at sign-in).
+- Uninstalling removes the user from `Performance Log Users` again, so a later install starts from a clean state. Uninstall from **Settings → Apps** as usual: the uninstaller is built with the same admin manifest as the installer, so Windows shows the normal UAC prompt, which is what allows the cleanup. If it is declined, the uninstall still completes and the next install re-configures the group.
+
+Portable-ZIP users get the same treatment automatically: IconGrid runs a one-time FPS setup check and, if access is missing, launches the elevated fix itself (once). The result is always visible on **Settings → Gaming overlay → FPS setup status**, which shows a real ETW probe rather than a guess. The **Run FPS setup fix (Admin)** button remains available for manual repair.
 
 ### Currently tested games (2026-11-25)
 

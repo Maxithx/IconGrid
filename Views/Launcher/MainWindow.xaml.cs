@@ -55,6 +55,7 @@ namespace IconGrid.Views.Launcher
         private double _lastLoggedTop = double.NaN;
         private readonly SettingsWindowCoordinator _settingsWindowCoordinator = new();
         private readonly GamingOverlayWindowCoordinator _gamingOverlayWindowCoordinator = new();
+        private readonly TrayIconController _trayIcon;
 
         public MainWindow()
         {
@@ -62,6 +63,25 @@ namespace IconGrid.Views.Launcher
             var baseTitle = Title ?? string.Empty;
 
             _viewModel = new MainViewModel();
+            _trayIcon = new TrayIconController(LogTrace);
+            _trayIcon.RestoreRequested += (_, _) => Dispatcher.BeginInvoke(new Action(RestoreFromTray));
+            _trayIcon.SettingsRequested += (_, _) => Dispatcher.BeginInvoke(new Action(OpenSettingsFromTray));
+            _trayIcon.ExitRequested += (_, _) => Dispatcher.BeginInvoke(new Action(ExitApplication));
+            StateChanged += (_, _) =>
+            {
+                // Central place for the tray icon: any minimisation of a launcher that has no
+                // taskbar button (the floating bar) puts IconGrid in the notification area.
+                // The game "minimise to taskbar" flow keeps ShowInTaskbar = true, so it still
+                // gets a taskbar button and no tray icon.
+                if (WindowState == WindowState.Minimized && !ShowInTaskbar)
+                {
+                    ShowTrayIcon();
+                }
+                else
+                {
+                    _trayIcon.Hide();
+                }
+            };
             _pawnIoWarningController = new PawnIoWarningController(_viewModel);
             _monitorPollingController = new MonitorPollingController(_viewModel);
             _windowInterop = new LauncherWindowInterop(this, _viewModel, baseTitle, LogTrace);
@@ -165,9 +185,10 @@ namespace IconGrid.Views.Launcher
         {
             try
             {
+                _trayIcon.Hide();
                 if (WindowState == WindowState.Minimized)
                 {
-                    ShowInTaskbar = true;
+                    ShowInTaskbar = false;
                     WindowState = WindowState.Normal;
                 }
 
@@ -337,8 +358,74 @@ namespace IconGrid.Views.Launcher
 
         private void MinimizeButton_Click(object sender, RoutedEventArgs e)
         {
-            ShowInTaskbar = true;
-            WindowState = WindowState.Minimized;
+            MinimizeToTray();
+        }
+
+        /// <summary>
+        /// Minimises the launcher into the notification area instead of the taskbar. IconGrid
+        /// is a floating bar with no taskbar button, so a tray icon is the only way back (and it
+        /// is what users expect from a minimised launcher).
+        /// </summary>
+        private void MinimizeToTray()
+        {
+            try
+            {
+                // No taskbar button: the tray icon is the only way back. The StateChanged
+                // handler shows it as soon as the window is actually minimised.
+                ShowInTaskbar = false;
+                WindowState = WindowState.Minimized;
+                LogTrace("Launcher minimised to the tray.");
+            }
+            catch (Exception ex)
+            {
+                LogTrace($"MinimizeToTray failed: {ex.Message}");
+            }
+        }
+
+        private void ShowTrayIcon()
+        {
+            _trayIcon.Show(
+                _viewModel.TrayTooltip,
+                _viewModel.TrayShowLauncherLabel,
+                _viewModel.TraySettingsLabel,
+                _viewModel.TrayExitLabel);
+        }
+
+        /// <summary>
+        /// Restores the launcher from the tray icon (left click or "open" menu item).
+        /// </summary>
+        private void RestoreFromTray()
+        {
+            try
+            {
+                _trayIcon.Hide();
+                ShowInTaskbar = false;
+                Show();
+                if (WindowState == WindowState.Minimized)
+                {
+                    WindowState = WindowState.Normal;
+                }
+
+                EnterFullMode();
+                Activate();
+                Topmost = true;
+                Topmost = false;
+                LogTrace("Launcher restored from the tray.");
+            }
+            catch (Exception ex)
+            {
+                LogTrace($"RestoreFromTray failed: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Tray "settings" entry: restore the launcher first so the settings window is not
+        /// opened from a hidden owner, then open the settings window.
+        /// </summary>
+        private void OpenSettingsFromTray()
+        {
+            RestoreFromTray();
+            MoreButton_Click(this, new RoutedEventArgs());
         }
 
         private void CloseButton_Click(object sender, RoutedEventArgs e)
@@ -1014,6 +1101,7 @@ namespace IconGrid.Views.Launcher
             _pawnIoWarningController.Close();
             _settingsWindowCoordinator.Close();
             _gamingOverlayWindowCoordinator.Close();
+            _trayIcon.Dispose();
             _windowInterop.Cleanup();
             var application = System.Windows.Application.Current;
             var windows = application?.Windows;

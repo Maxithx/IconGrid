@@ -53,6 +53,8 @@ namespace IconGrid.Views
         private string _fpsSetupStatusText = "Checking...";
         private string _fpsSetupDetailsText = string.Empty;
         private bool _canRunFpsSetupFix;
+        private bool _isFpsSetupReady;
+        private bool _fpsSetupFixLaunched;
         private string _currentUserDisplayName = string.Empty;
         private string _currentFpsSetupGroupName = string.Empty;
         private bool _isFpsPipelineTestRunning;
@@ -152,7 +154,11 @@ namespace IconGrid.Views
             private set => SetField(ref _canRunFpsSetupFix, value);
         }
 
-        public bool IsFpsSetupReady => !CanRunFpsSetupFix;
+        public bool IsFpsSetupReady
+        {
+            get => _isFpsSetupReady;
+            private set => SetField(ref _isFpsSetupReady, value);
+        }
 
         public string PageTitleText
         {
@@ -614,7 +620,7 @@ namespace IconGrid.Views
                 string probeResult;
                 try
                 {
-                    probeResult = await System.Threading.Tasks.Task.Run(() => EtwFpsProvider.RunStartupProbe());
+                    probeResult = await System.Threading.Tasks.Task.Run(() => FpsSetupService.RunProbe());
                 }
                 catch (Exception ex)
                 {
@@ -811,6 +817,10 @@ namespace IconGrid.Views
                 return;
             }
 
+            // Give the one-time automatic repair another chance the next time the
+            // app starts with missing access.
+            FpsSetupService.ResetAutoFixAttempt();
+
             var launched = EtwAccessRequirements.TryLaunchElevatedSetup(_currentUserDisplayName, _currentFpsSetupGroupName);
             if (!launched)
             {
@@ -822,8 +832,12 @@ namespace IconGrid.Views
                 return;
             }
 
+            _fpsSetupFixLaunched = true;
+
             System.Windows.MessageBox.Show(
-                "The admin setup command was launched. After the user has been added to Performance Log Users, sign out/in or restart Windows before testing FPS again.",
+                "The admin setup command was launched. Restart IconGrid afterwards and test FPS: IconGrid's FPS agent runs elevated, " +
+                "so FPS normally works right away without signing out.\n\n" +
+                "If FPS still shows --, sign out and back in once — the group membership only reaches the Windows token at sign-in.",
                 "IconGrid",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
@@ -831,20 +845,67 @@ namespace IconGrid.Views
 
         private void RefreshFpsSetupStatus()
         {
-            var status = EtwAccessRequirements.GetCurrentStatus();
-            _currentUserDisplayName = status.UserDisplayName;
-            _currentFpsSetupGroupName = status.GroupDisplayName;
-            CanRunFpsSetupFix = !status.IsReadyForEtwFps;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsFpsSetupReady)));
-            FpsSetupStatusText = status.Summary;
+            var result = FpsSetupService.RunCheck();
+            _currentUserDisplayName = result.UserDisplayName;
+            _currentFpsSetupGroupName = result.GroupDisplayName;
+
+            var language = _mainViewModel?.Language;
+            var isDanish = !string.IsNullOrWhiteSpace(language) &&
+                           string.Equals(language, "da", System.StringComparison.OrdinalIgnoreCase);
+
+            CanRunFpsSetupFix = !result.IsUserInGroup;
+            IsFpsSetupReady = result.EtwReady || result.IsUserInGroup;
+
+            if (result.IsUserInGroup)
+            {
+                _fpsSetupFixLaunched = false;
+            }
+
+            if (_fpsSetupFixLaunched && !result.EtwReady && !result.IsUserInGroup)
+            {
+                // The elevated fix ran, but a Windows group change only reaches the
+                // user token at sign-in, so this page can still see the old token.
+                FpsSetupStatusText = isDanish
+                    ? "Fix kørt — genstart IconGrid og test. Log kun ud/ind hvis FPS stadig er --"
+                    : "Fix was run — restart IconGrid and test. Sign out/in only if FPS still shows --";
+            }
+            else if (result.EtwReady)
+            {
+                FpsSetupStatusText = isDanish
+                    ? "FPS-adgang virker — ingen log ud/ind nødvendig"
+                    : "FPS access works — no sign-out needed";
+            }
+            else if (result.IsUserInGroup)
+            {
+                FpsSetupStatusText = isDanish
+                    ? "Brugeren er i ydelsesloggen, men ETW-testen fejlede"
+                    : "User is in Performance Log Users, but the ETW test failed";
+            }
+            else
+            {
+                FpsSetupStatusText = isDanish
+                    ? "Adgang til ydelsesloggen mangler"
+                    : "Performance Log Users access is missing";
+            }
+
+            var probeLine = !result.ProbeRan
+                ? (isDanish ? "ETW-test: kunne ikke køre" : "ETW test: could not run")
+                : result.ProbeSucceeded
+                    ? (isDanish ? "ETW-test: OK" : "ETW test: OK")
+                    : (isDanish ? "ETW-test: fejlede" : "ETW test: failed");
+
             FpsSetupDetailsText =
-                $"User: {status.UserDisplayName}\n" +
-                $"Group: {status.GroupDisplayName}\n" +
-                $"Current process elevated: {status.IsCurrentProcessElevated}\n" +
-                $"User in group: {status.IsUserInPerformanceLogUsers}\n" +
-                $"ETW FPS ready: {status.IsReadyForEtwFps}\n\n" +
-                $"{status.Guidance}\n\n" +
-                $"Suggested command:\n{status.SuggestedAddCommand}";
+                $"{(isDanish ? "Bruger" : "User")}: {result.UserDisplayName}\n" +
+                $"{(isDanish ? "Gruppe" : "Group")}: {result.GroupDisplayName}\n" +
+                $"{(isDanish ? "Bruger i gruppen" : "User in group")}: {result.IsUserInGroup}\n" +
+                $"{(isDanish ? "IconGrid kører forhøjet" : "IconGrid process elevated")}: {result.IsProcessElevated}\n" +
+                $"{(isDanish ? "Forhøjet FPS-agent med ETW" : "Elevated FPS agent with ETW")}: {result.IsElevatedAgentEtwActive}\n" +
+                $"{probeLine}\n" +
+                $"{(isDanish ? "FPS klar" : "FPS ready")}: {result.EtwReady}\n\n" +
+                $"{(isDanish ? "Foreslået kommando" : "Suggested command")}:\n{result.SuggestedAddCommand}" +
+                (string.IsNullOrWhiteSpace(result.ProbeOutput)
+                    ? string.Empty
+                    : $"\n\nETW {(isDanish ? "test-output" : "probe output")}:\n{result.ProbeOutput}");
         }
 
         private void AttachMainViewModel()
@@ -938,7 +999,7 @@ namespace IconGrid.Views
                 OverlayScaleTitleText = "Overlay størrelse";
                 OverlayScaleIntroText = "Juster overlayets fysiske størrelse og standard scale per opløsning. Træk i sliders her, eller brug overlayets egen slider — begge gemmer automatisk.";
                 FpsSetupTitleText = "FPS setup status";
-                FpsSetupIntroText = "IconGrid FPS via ETW kræver adgang til ydelsesloggen. Installeren tilføjer den installerede bruger automatisk; log ud/ind eller genstart Windows efter installation. Her kan du tjekke status og køre fixet manuelt.";
+                FpsSetupIntroText = "FPS via ETW kræver adgang til ydelsesloggen. Installeren tilføjer den installerede bruger automatisk og tester FPS-adgangen med det samme — IconGrids FPS-agent kører forhøjet, så FPS virker normalt uden at du skal logge af og på. Her kan du se den faktiske ETW-test og køre fixet manuelt.";
                 RefreshFpsSetupButtonText = "Opdater FPS setup-status";
                 RunFpsSetupFixButtonText = "Kør FPS setup-fix (Admin)";
                 RunFpsSetupFixHelpText = "Bruges til portable ZIP eller hvis installationen ikke kunne tilføje brugeren til Brugere af ydelseslog.";
@@ -1014,7 +1075,7 @@ namespace IconGrid.Views
                 OverlayScaleTitleText = "Overlay scale";
                 OverlayScaleIntroText = "Adjust the overlay's physical size and default scale per resolution. Drag any slider here, or use the overlay's own slider — both save automatically.";
                 FpsSetupTitleText = "FPS setup status";
-                FpsSetupIntroText = "IconGrid FPS via ETW needs performance-log access. The installer adds the installing user automatically; sign out/in or restart Windows after installation. You can check status and run the fix manually here.";
+                FpsSetupIntroText = "IconGrid FPS via ETW needs performance-log access. The installer adds the installing user automatically and tests FPS access right away — IconGrid's FPS agent runs elevated, so FPS normally works without signing out. Check the real ETW test result here or run the fix manually.";
                 RefreshFpsSetupButtonText = "Refresh FPS setup status";
                 RunFpsSetupFixButtonText = "Run FPS setup fix (Admin)";
                 RunFpsSetupFixHelpText = "Use this for the portable ZIP or if installation could not add the user to Performance Log Users.";

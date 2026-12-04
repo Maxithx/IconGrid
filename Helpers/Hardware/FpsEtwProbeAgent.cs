@@ -22,7 +22,7 @@ public static class FpsEtwProbeAgent
                 Directory.CreateDirectory(directory);
             }
 
-            var result = EtwFpsProvider.RunStartupProbe(log);
+            var result = EtwProbeRunner.RunStartupProbe(log);
             File.WriteAllText(outputPath, result);
             log?.Invoke($"Elevated ETW probe wrote result to {outputPath}.");
             return 0;

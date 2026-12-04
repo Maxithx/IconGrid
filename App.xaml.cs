@@ -107,7 +107,17 @@ public partial class App : System.Windows.Application
             }
             else
             {
-                HardwareMonitorTaskManager.StartAgent(() => Environment.ProcessPath ?? string.Empty, WriteTrace);
+                // Prefer the registered "IconGrid Monitor" scheduled task: it already runs with
+                // highest privileges, so starting the agent through it avoids a UAC prompt on
+                // every launch (and the CPU/GPU temperatures appear ~3.5 s sooner because
+                // nothing waits for the user to accept the prompt). The helper verifies that
+                // the task points at this executable, so a stale task cannot silently start an
+                // old build; when it does not match we fall back to a direct elevated start.
+                var monitorExePath = Environment.ProcessPath ?? string.Empty;
+                if (!HardwareMonitorTaskManager.TryRunScheduledMonitorTaskForExecutable(monitorExePath, WriteTrace))
+                {
+                    HardwareMonitorTaskManager.StartAgent(() => monitorExePath, WriteTrace);
+                }
             }
             // Decode the Hardware page vendor logos once before the window is
             // shown. The frozen bitmaps are then ready before the first visit.
@@ -138,6 +148,25 @@ public partial class App : System.Windows.Application
                     MessageBoxImage.Warning);
             }
             WriteTrace("MainWindow shown");
+
+            // The installer configures FPS/ETW access. Portable-ZIP installs (and
+            // installs where the group add failed) get one automatic repair attempt
+            // instead of forcing the user to find the button on the Gaming Overlay
+            // page. Never prompt during a Windows-startup launch.
+            System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    // Give the launcher time to settle: a UAC prompt in the first second
+                    // looks like the app is broken. The repair is not time critical.
+                    await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+                    FpsSetupService.TryAutoFixIfNeeded(!_isWindowsStartupLaunch, WriteTrace);
+                }
+                catch (Exception ex)
+                {
+                    WriteTrace($"Automatic FPS setup repair failed: {ex.Message}");
+                }
+            });
 
             // The elevated monitor agent is the only process that detects games.
             // It has died silently (heap corruption) while the launcher kept

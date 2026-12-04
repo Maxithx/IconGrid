@@ -51,11 +51,26 @@ public class ConfigManager
             }
 
             var json = File.ReadAllText(ConfigPath);
-            var config = JsonConvert.DeserializeObject<ConfigModel>(json) ?? ConfigModel.CreateDefault();
-            return config;
+            var config = JsonConvert.DeserializeObject<ConfigModel>(json);
+            if (config != null)
+            {
+                return config;
+            }
+
+            throw new InvalidDataException("config.json contained no usable configuration.");
         }
         catch
         {
+            // A truncated/corrupt config (for example a crash or power loss during an
+            // older non-atomic write) must not silently reset every setting to defaults.
+            // Prefer the last good backup that SaveConfig keeps next to the real file.
+            var recovered = TryLoadBackup();
+            if (recovered != null)
+            {
+                SaveConfig(recovered);
+                return recovered;
+            }
+
             var fallback = ConfigModel.CreateDefault();
             SaveConfig(fallback);
             return fallback;
@@ -65,7 +80,59 @@ public class ConfigManager
     public void SaveConfig(ConfigModel config)
     {
         var json = JsonConvert.SerializeObject(config, Formatting.Indented);
-        File.WriteAllText(ConfigPath, json);
+
+        // Write-to-temp + replace: a crash mid-write can otherwise leave a truncated
+        // config.json, which would reset the user's layout, overlay position and settings.
+        WriteFileAtomically(ConfigPath, json, ConfigPath + ".bak");
+    }
+
+    private ConfigModel? TryLoadBackup()
+    {
+        try
+        {
+            var backupPath = ConfigPath + ".bak";
+            if (!File.Exists(backupPath))
+            {
+                return null;
+            }
+
+            var json = File.ReadAllText(backupPath);
+            return JsonConvert.DeserializeObject<ConfigModel>(json);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void WriteFileAtomically(string path, string content, string? backupPath = null)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var tempPath = path + ".tmp";
+        File.WriteAllText(tempPath, content);
+
+        // Keep a copy of the content that was just serialized (known good). File.Replace
+        // would instead back up the *previous* destination, which may be the corrupt file
+        // we are recovering from — leaving no usable backup for the next failure.
+        if (!string.IsNullOrEmpty(backupPath))
+        {
+            try
+            {
+                File.Copy(tempPath, backupPath, overwrite: true);
+            }
+            catch
+            {
+                // A missing backup must never block the real save.
+            }
+        }
+
+        // A same-volume rename is atomic: readers see either the old or the new file.
+        File.Move(tempPath, path, overwrite: true);
     }
 
     private static void CopyIfMissing(string sourcePath, string targetPath)

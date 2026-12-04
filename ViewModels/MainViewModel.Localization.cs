@@ -160,6 +160,10 @@ namespace IconGrid.ViewModels
         public string MonitorPingPageTitle => _localizationState.Get(Language, "MonitorPingPageTitle");
         public string MonitorPingPageIntro => _localizationState.Get(Language, "MonitorPingPageIntro");
         public string ResetFpsAgentMenuLabel => _localizationState.Get(Language, "ResetFpsAgentMenuLabel");
+        public string TrayShowLauncherLabel => _localizationState.Get(Language, "TrayShowLauncherLabel");
+        public string TraySettingsLabel => _localizationState.Get(Language, "TraySettingsLabel");
+        public string TrayExitLabel => _localizationState.Get(Language, "TrayExitLabel");
+        public string TrayTooltip => _localizationState.Get(Language, "TrayTooltip");
         public string ResetFpsAgentSuccessMessage => _localizationState.Get(Language, "ResetFpsAgentSuccessMessage");
         public string ResetFpsAgentNoAgentMessage => _localizationState.Get(Language, "ResetFpsAgentNoAgentMessage");
         public string ResetFpsAgentFailedMessage => _localizationState.Get(Language, "ResetFpsAgentFailedMessage");
@@ -641,6 +645,10 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(MonitorPingPageTitle));
             OnPropertyChanged(nameof(MonitorPingPageIntro));
             OnPropertyChanged(nameof(ResetFpsAgentMenuLabel));
+            OnPropertyChanged(nameof(TrayShowLauncherLabel));
+            OnPropertyChanged(nameof(TraySettingsLabel));
+            OnPropertyChanged(nameof(TrayExitLabel));
+            OnPropertyChanged(nameof(TrayTooltip));
             OnPropertyChanged(nameof(ResetFpsAgentSuccessMessage));
             OnPropertyChanged(nameof(ResetFpsAgentNoAgentMessage));
             OnPropertyChanged(nameof(ResetFpsAgentFailedMessage));

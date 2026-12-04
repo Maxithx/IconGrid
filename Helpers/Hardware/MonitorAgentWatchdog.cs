@@ -71,7 +71,8 @@ public sealed class MonitorAgentWatchdog : IDisposable
             _log?.Invoke(
                 $"Hardware monitor agent heartbeat is missing or stale (last write: {DescribeHeartbeatAge()}). Restarting the agent.");
 
-            var started = HardwareMonitorTaskManager.TryRunScheduledMonitorTask(_log) ||
+            var started = HardwareMonitorTaskManager.TryRunScheduledMonitorTaskForExecutable(
+                              Environment.ProcessPath ?? string.Empty, _log) ||
                           HardwareMonitorTaskManager.StartAgent(log: _log);
 
             _log?.Invoke(started

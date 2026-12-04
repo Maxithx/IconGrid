@@ -52,11 +52,23 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\.local-state\installer\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb"
+Source: "icongrid-fps-setup.ps1"; DestDir: "{app}\Tools"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""$g = Get-LocalGroup -SID 'S-1-5-32-559' -ErrorAction SilentlyContinue; if ($g) {{ Add-LocalGroupMember -Group $g -Member '{username}' -ErrorAction SilentlyContinue }}"""; Flags: runhidden waituntilterminated; StatusMsg: "Adding the current user to Performance Log Users..."
+; FPS/ETW setup: adds the installing user to "Performance Log Users" (SID S-1-5-32-559)
+; and verifies ETW access with an elevated probe. IconGrid starts its FPS agent
+; elevated, so FPS works right away and no sign-out is required when the probe
+; succeeds. The second entry repeats the idempotent setup and shows the result to
+; the user; it is skipped for silent installs.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Tools\icongrid-fps-setup.ps1"" -Action Install -ExePath ""{app}\IconGrid.exe"""; Flags: runhidden waituntilterminated; StatusMsg: "Configuring FPS access (Performance Log Users + ETW test)..."
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Tools\icongrid-fps-setup.ps1"" -Action Install -ExePath ""{app}\IconGrid.exe"" -ShowResult"; Flags: runhidden waituntilterminated skipifsilent
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; Remove the user from "Performance Log Users" again so a later fresh install
+; starts from a clean state. Runs before the app files are removed.
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\Tools\icongrid-fps-setup.ps1"" -Action Uninstall"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "IconGridFpsSetupRemove"

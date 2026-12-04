@@ -56,7 +56,7 @@ E:\IconGrid-GitHub\
 `System.Management`, `System.ServiceProcess.ServiceController`.
 
 **Content copied to the output/publish folder** (`IconGrid.csproj`): `Assets\WindowsShortcuts\**`,
-selected `figma-icons\*.png`, `Tools\PresentMon\PresentMon-*.exe`, and the native FPS worker
+selected `figma-icons\*.png`, and the native FPS worker
 `Native\FpsAgent\bin\$(Configuration)\IconGridFpsAgent.exe`
 (→ `Tools\FpsAgent\IconGridFpsAgent.exe`).
 
@@ -142,7 +142,8 @@ Helpers\
 └── Hardware\                         # Telemetry, ETW/FPS pipeline, elevation
     ├── ElevatedEtwProbeRunner.cs         # Runs the ETW probe elevated
     ├── EtwAccessRequirements.cs          # ETW/privilege requirement checks
-    ├── EtwFpsProvider.cs, FpsEtwProbeAgent.cs
+    ├── FpsSetupService.cs                 # FPS/ETW setup check (live probe) + one-time auto-fix
+    ├── EtwProbeRunner.cs, FpsEtwProbeAgent.cs   # Diagnostic ETW probe (probe agent mode)
     ├── FpsMeter.cs, FpsNormalizer.cs     # FPS measurement + smoothing
     ├── GameProcessClassifier.cs          # Single "is this a game?" evidence policy
     ├── GpuProcessMemory.cs               # Per-process dedicated VRAM readout
@@ -153,7 +154,6 @@ Helpers\
     ├── HardwareMonitorTaskManager.cs     # Scheduled task lifecycle ("IconGrid Monitor")
     ├── HardwareSnapshotCollector.cs
     ├── NativeFpsAgentRunner.cs, NativeFpsAgentState.cs, NativeFpsSharedMemory.cs
-    ├── PresentMonFpsProvider.cs          # Optional PresentMon-backed path
     ├── SmBiosMemoryParser.cs
     └── Storage\                          # Disk inventory, SMART, ATA power state
         ├── PhysicalDiskStatus.cs, SmartAttributeStatus.cs
@@ -169,11 +169,11 @@ Helpers\
 │   ├── EmbeddedIconLibrary.cs            ShellIconLabel.cs, ShellIconTextBlock.cs
 │   ├── ExternalGameRegistry.cs           ShortcutHelper.cs
 │   ├── IconHelper.cs                     SystemMonitor.cs
+│   ├── IconResourceUpdater.cs            TrayIconController.cs
 │   ├── IconResourceUpdater.cs            WindowLayoutEngine.cs
 │   ├── LauncherDragDropHelper.cs         WindowLayoutSnapshotService.cs
 │   ├── LauncherShortcutActions.cs        WindowTrackingService.cs
-│   ├── LauncherWindowInterop.cs, LauncherWindowModeController.cs
-│   └── PresentMonFpsProvider.cs
+│   └── LauncherWindowInterop.cs, LauncherWindowModeController.cs
 ├── Logging\
 │   └── AppTrace.cs                   # Size-capped shared trace writer (trace.log)
 ├── Settings\                         # Config, localization, startup, theming
@@ -378,7 +378,7 @@ User data lives in `%APPDATA%\IconGrid`: `config.json`, `items.json`, `monitor-s
 | `.local-state\` | Local agent memory and technical references |
 | `.vscode\launch.json`, `.vscode\settings.json` | Machine-specific editor config |
 | `certificate\*.pfx`, `*.key`, `*.pem`, `.env*` | Secrets / signing material — never commit |
-| `Tools\FpsAgent\`, `Tools\PresentMon\*.exe` | Runtime copies of native/external binaries (not present before a build) |
+| `Tools\FpsAgent\` | Runtime copy of the native FPS binary (not present before a build) |
 | `kommandoer.txt`, `trace.log`, `config.json`, `items.json` | Local scratch/log files |
 
 ## Keeping this file up to date

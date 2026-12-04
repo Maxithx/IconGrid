@@ -76,6 +76,78 @@ public static class HardwareMonitorTaskManager
     /// privileges without a UAC prompt, which is what the watchdog needs: a
     /// silent agent restart must never show a consent dialog.
     /// </summary>
+    /// <summary>
+    /// Runs the scheduled "IconGrid Monitor" task, but only when the task actually points at
+    /// the executable that is running now. A stale task (the app was moved or reinstalled)
+    /// would otherwise start the wrong binary, the agent would never appear, and every launch
+    /// would keep trying it. In that case the caller falls back to a direct elevated start.
+    /// </summary>
+    public static bool TryRunScheduledMonitorTaskForExecutable(string exePath, Action<string>? log = null, int waitMilliseconds = 10000)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            return false;
+        }
+
+        if (!ScheduledMonitorTaskPointsAt(exePath, log))
+        {
+            return false;
+        }
+
+        return TryRunScheduledMonitorTask(log, waitMilliseconds);
+    }
+
+    /// <summary>
+    /// Verifies that the registered monitor task's action targets <paramref name="exePath"/>.
+    /// The task XML is the only reliable way to see the configured action without elevation.
+    /// </summary>
+    private static bool ScheduledMonitorTaskPointsAt(string exePath, Action<string>? log)
+    {
+        try
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "schtasks.exe",
+                Arguments = $"/query /tn \"{MonitorTaskName}\" /xml",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+
+            using var process = Process.Start(startInfo);
+            if (process == null)
+            {
+                return false;
+            }
+
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(5000);
+
+            if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
+            {
+                return false;
+            }
+
+            var expectedPath = Path.GetFullPath(exePath);
+            var normalized = output.Replace("&quot;", "\"", StringComparison.Ordinal);
+            if (normalized.IndexOf(expectedPath, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+
+            log?.Invoke(
+                $"The '{MonitorTaskName}' scheduled task does not target {expectedPath}; " +
+                "falling back to a direct elevated start.");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"Could not verify the '{MonitorTaskName}' scheduled task: {ex.Message}");
+            return false;
+        }
+    }
+
     public static bool TryRunScheduledMonitorTask(Action<string>? log = null, int waitMilliseconds = 10000)
     {
         try

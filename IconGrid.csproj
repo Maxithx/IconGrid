@@ -87,10 +87,6 @@
     <Content Include="figma-icons\About IconGrid.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="Tools\PresentMon\PresentMon-*.exe">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </Content>
     <Content Include="Native\FpsAgent\bin\$(Configuration)\IconGridFpsAgent.exe">
       <TargetPath>Tools\FpsAgent\IconGridFpsAgent.exe</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

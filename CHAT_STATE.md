@@ -3362,3 +3362,138 @@ VERIFICERET: build 0/0, deployet 07:57:01. `hotspot-history.json` og `hotspotHis
 - Build: 0 fejl / 0 advarsler. Deployet til `C:\IconGrid`; build/deploy-DLL SHA256 matcher `61D213F1AEEFF199107D375BA6237CCA4B9577E42DB0E5C237AA9739EE0A6ABC`.
 
 - IKKE COMMITTET/PUSHET — kræver eksplicit bruger-godkendelse.
+
+## Session findings (2026-12-04) — FPS setup automatiseres + ingen log-ud/ind + uninstall rydder gruppen
+
+BRUGERØNSKE: (1) FPS setup skulle køre helt automatisk under installationen i stedet for at man selv trykker "Kør FPS setup-fix (Admin)", (2) undgå at brugeren skal logge af/på Windows før gaming overlayet virker, (3) uninstall skal fjerne brugeren fra "Brugere af ydelseslog" så en frisk installation kan testes rent.
+
+RODÅRSAG TIL DEN GAMLE OPPLEVELSE:
+- Den gamle installer kørte `Add-LocalGroupMember -Group $g -Member '{username}' -ErrorAction SilentlyContinue` (Inno `[Run]`). `{username}` er uden domæne, og fejl blev slugt lydløst → gruppen blev ikke altid tilføjet.
+- Windows giver KUN gruppemedlemskab via access-token ved logon. Man kan ikke injicere en ny gruppe i en kørende sessions token → derfor virkede det først efter log-ud/ind.
+- MEN: IconGrids FPS-agent (`IconGridFpsAgent.exe`) startes som barn af den FORHØJEDE monitor-agent (`HardwareMonitorTaskManager.StartAgent` → `Verb="runas"`, barnet arver admin-token). Et admin-token må selv starte en ETW-session, så gruppen er reelt kun nødvendig for ikke-forhøjede kald. Verificeret empirisk 04-12: non-elevated (Medium integrity) + gruppemedlemskab → `StartTrace => 0`, alle tre providers `=> 0`.
+- Konklusion: i stedet for at gætte ud fra gruppemedlemskab tjekker vi nu den ÆGTE ETW-adgang med en probe. Så kan installeren/vinduet sige sandheden ("virker nu, ingen log-ud nødvendig") i stedet for altid at kræve log-ud/ind.
+
+ÆNDRINGER:
+- NY `Helpers/Hardware/FpsSetupService.cs` — `RunCheck()` kører den billige ETW-probe (`EtwFpsProvider.RunStartupProbe`) + læser `native-fps-state.json` (forhøjet agent med `EtwRunning` og 0 start-fejl) og returnerer `FpsSetupCheckResult`. `TryAutoFixIfNeeded(allowElevationPrompt, log)` kører fixet ÉN gang (flag-fil `%APPDATA%\IconGrid\fps-setup-autofix.attempted`, ingen nag, aldrig ved Windows-startup-launch). `ResetAutoFixAttempt()` rydder flaget (kaldes fra den manuelle fix-knap).
+- `Helpers/Hardware/EtwAccessRequirements.cs` — `GetCurrentStatus(bool? etwVerified = null)`; `isReady = etwVerified || isMember`, og Summary/Guidance afspejler nu at gruppen kun er fallback for ikke-forhøjede kald.
+- `Views/Settings/Pages/GamingOverlayPage.xaml.cs` — `RefreshFpsSetupStatus()` bruger `FpsSetupService.RunCheck()`; `IsFpsSetupReady` er nu felt-baseret (EtwReady || medlem) i stedet for `!CanRunFpsSetupFix`; status + tekniske detaljer viser ETW-probe-output (da/en); intro-teksterne (da/en) forklarer at ingen log-ud er nødvendig; fix-knappens besked siger "genstart IconGrid og test — kun hvis FPS stadig er --, log ud/ind én gang".
+- `App.xaml.cs` — efter `MainWindow shown` kører `FpsSetupService.TryAutoFixIfNeeded(!_isWindowsStartupLaunch, WriteTrace)` i en baggrundstask (portable ZIP / fejlet installation får fixet automatisk én gang).
+- NY `installer/icongrid-fps-setup.ps1` (ASCII-only, så PowerShell 5.1 ikke læser den som ANSI) — `-Action Install|Uninstall [-ShowResult] [-ExePath <sti>]`: slår gruppen op via SID S-1-5-32-559, finder medlemskab ved at enumerere medlemmer og sammenligne SID/navn (vigtigt: `Get-LocalGroupMember -Member 'navn'` matcher INTET når man giver en streng — det gav falsk "ikke medlem"), tilføjer/fjerner medlem (med `net localgroup` fallback), kører ETW-proben forhøjet, logger til `%ProgramData%\IconGrid\fps-setup.log` og viser resultatet i en MessageBox.
+- `installer/IconGrid.iss` — [Files] inkluderer scriptet i `{app}\Tools`; [Run] kalder `-Action Install` (altid, også silent) + `-Action Install -ShowResult` (skipifsilent); NY `[UninstallRun]` kalder `-Action Uninstall` (RunOnceId `IconGridFpsSetupRemove`, `skipifdoesntexist`).
+- Docs: `README.md` ("Important Windows requirement"), `installer/README.md`, `PROJECT_STRUCTURE.md` (Helpers/Hardware-linjen).
+
+VERIFIKATION (04-12-2026):
+- `dotnet build` 0 fejl / 0 advarsler. Deployet til C:\IconGrid — SHA256 matcher build 1:1 (DLL 08:34:05, 2.016.768 bytes).
+- Installer genbygget OK: `.local-state\installer\output\IconGrid-0.7.0-beta.7-Setup.exe` (59.764.044 bytes, 08:37:23) — Inno kompilerede uden fejl og inkluderer det nye script.
+- Script-test (non-elevated): `-Action Install` → "already a member" + ETW-probe OK (`StartTrace => 0`, DxgKrnl/DXGI/D3D9 `=> 0`) → Result: groupAddOk=True, member=True, etwProbeOk=True. `-Action Uninstall` non-elevated → logger "Access denied" og exit 0 (fjerner intet uden admin, som forventet).
+
+AFVENTER BRUGER-TEST:
+1. Kør den nye installer på en frisk PC (eller efter uninstall) → setup skal selv tilføje gruppen OG vise "FPS is ready … no sign-out needed".
+2. Start IconGrid + et spil → gaming overlayet skal komme frem og vise FPS uden at logge af/på.
+3. Settings → Gaming overlay → "FPS setup status" skal vise ETW-test OK og grøn "Klar"-badge.
+4. Uninstall → brugeren skal fjernes fra "Brugere af ydelseslog" (verificér med `net localgroup "Brugere af ydelseslog"`), så næste installation er en ren test.
+- Ikke committet/pushet (kræver separat godkendelse jf. AGENT.md).
+
+
+### Code review-runde af FPS setup-ændringerne (2026-12-04, efter brugerønske)
+
+Fundet + rettet:
+1. **RACE i ETW-proben (vigtigst).** Probe-sessionens navn indeholder process-id (`FPSOverlay_ETW_IconGrid_UIProbe_<pid>`), så side-load/"Opdater status" og den automatiske opstarts-reparation i SAMME proces kunne stoppe hinandens session → falsk "ETW fejlede". Fix: `FpsSetupService.ProbeLock` + ny `FpsSetupService.RunProbe()`, som "Test FPS-pipeline" nu bruger (før kaldte den `EtwFpsProvider.RunStartupProbe` direkte uden om låsen).
+2. **Admin-fixet gav rød fejl når brugeren allerede var medlem.** `Add-LocalGroupMember` kaster ved "already a member". Fix: scriptet enumererer medlemmerne og springer tilføjelsen over, med ærlig besked.
+3. **UAC-popup i samme sekund appen starter** (portable ZIP) → auto-fix er nu forsinket 10 s i `App.xaml.cs`.
+4. **Diagnostik var tabt:** "IconGrid kører forhøjet" er tilbage i de tekniske detaljer (ny `IsProcessElevated` i `FpsSetupCheckResult`).
+5. **Status lige efter fix var misvisende** ("adgang mangler" fordi tokenet endnu ikke er opdateret) → viser nu "Fix kørt — genstart IconGrid og test. Log kun ud/ind hvis FPS stadig er --".
+6. **Uninstall kunne fjerne den forkerte konto** hvis en anden admin afinstallerer → installations-brugeren gemmes i `%ProgramData%\IconGrid\fps-setup.user` og bruges ved uninstall.
+
+Kendte, bevidst ikke-ændrede forhold:
+- `EtwAccessRequirements.EnglishPerformanceLogUsersName` er en ubrugt private const (pre-existing, harmløs).
+- Proben kører synkront på UI-tråden når Gaming Overlay-siden åbnes (få ms; flyt til `Task.Run` hvis der nogensinde ses hak).
+- `[UninstallRun]` kører også ved **opgradering** (den gamle uninstaller kører silent) → medlemskabet fjernes og tilføjes igen i samme installation. Harmløst, men støj i log.
+- `fps-setup-autofix.attempted` bliver liggende i `%APPDATA%\IconGrid` efter uninstall (brugerdata bevares bevidst).
+- Installeren er engelsk-only og konfigurerer den bruger der installerer; installerer IT for en anden konto, bliver den konto ikke konfigureret.
+- Version er stadig 0.7.0-beta.7 — anbefaling: bump til beta.8 (AssemblyInfo + README) ved commit.
+
+VERIFIKATION af review-rettelserne (04-12-2026):
+- `dotnet build` 0 fejl/0 advarsler. Deployet til `C:\IconGrid` — SHA256 matcher (`A82082A4…`), DLL 2.016.768 bytes.
+- Rygende test: `IconGrid.exe --startup-launch` kørt ~16 s (ingen UAC) → ingen `Fatal`/`Exception`/`FpsSetup`-fejl i `trace.log`; processen kørte normalt og blev lukket igen.
+- `icongrid-fps-setup.ps1`: syntax OK; `-Action Install` → "already a member" + probe OK; `fps-setup.user` skrevet korrekt; `-Action Uninstall` læser den registrerede bruger og fejler pænt uden admin (exit 0).
+- Installer genbygget OK: `IconGrid-0.7.0-beta.7-Setup.exe` (59.773.440 bytes, 08:52:08).
+
+### Uninstall + UAC (2026-12-04, bruger-input: "man kan ikke afinstallere som admin fra Windows")
+
+PRÆCISERING: Inno Setup-uninstalleren (`unins000.exe`) bygges med **samme admin-manifest** som installeren (`PrivilegesRequired=admin`), så når man afinstallerer fra **Indstillinger → Apps → Installerede apps** (eller Kontrolpanel), viser Windows det normale **UAC-prompt**, og uninstalleren kører derefter forhøjet. Vores `[UninstallRun]` kører derfor som admin i det normale flow — brugeren behøver ikke gøre noget særligt.
+
+EKSTRA ROBUSTHED (implementeret):
+- `icongrid-fps-setup.ps1` har nu `-Elevated` (guard mod løkke) og `-NoElevate` (diagnostik/test).
+- Kører `-Action Uninstall` **uden** admin og medlemskabet stadig findes → scriptet forsøger selv `Start-Process -Verb RunAs` (ét ekstra UAC-prompt). Afvises det, fortsætter afinstallationen uændret (exit 0) og medlemskabet røres ikke; næste installation konfigurerer og verificerer igen.
+- Silent uninstall (deployment-værktøj) kan ikke prompte → elevation-forsøget fejler pænt og logges.
+- Dokumenteret i `README.md` + `installer/README.md`.
+
+VERIFIKATION:
+- `check-ps1.ps1`: SYNTAX OK.
+- `-Action Uninstall -NoElevate` og `-Action Uninstall -Elevated` (kørt non-elevated): korrekt log, ingen UAC, `removed=False`, `exit=0`.
+- Den automatiske UAC-forhøjelse blev **ikke** eksekveret her (den ville fjerne medlemskabet fra denne udviklings-PC). Kræver bruger-test på en PC hvor man vil afinstallere.
+- Installer genbygget OK: `IconGrid-0.7.0-beta.7-Setup.exe` (59.773.889 bytes, 09:02:17).
+
+
+## Dyb kode-review (2026-12-04, efter brugerønske) — 181 .cs-filer scannet
+
+SCAN: `search_codebase`-indekset sprang projektets `.cs`-filer over (fandt kun `.local-state`/docs), så jeg lavede `E:\IconGrid-GitHub\.local-state\code-review-scan.ps1` der scanner alle `.cs` (ekskl. obj/bin/.local-state/tools/Native/installer) for `async void`, `.Result/.Wait()`, tomme catches, `Dispatcher.Invoke`, `DateTime.Now`, timers, `Thread.Sleep`, process-API'er, fil-API'er og `Kill(`. Rapport: `.local-state\code-review-scan.txt` (181 filer).
+
+RETTET (fundet ved reviewet):
+1. **UI-tråds-blokering i `MonitorPollingController` (rigtig fejl).** `Start()` og `SetPollingEnabled(true)` kaldte `SystemMonitor.Update()` **synkront på dispatcher-tråden**. `Update()` pinger op til 4 targets à 200 ms → op til ~800 ms frossen launcher ved opstart og når vinduet skiftede fra floating→fuld, når nettet var nede. Nu: alt kører via `QueueUpdate()` på worker-tråd med re-entrancy-guard og try/catch.
+2. **Langsom CPU/GPU-temp (brugerrapport).** To årsager: (a) launcheren pollede kun hvert 2. sekund → op til 2 s ekstra ventetid; (b) `HardwareSnapshotCollector.Capture()` kaldte `PawnIoHelper.IsPawnIoInstalled()` **i hvert snapshot**, og den enumererer ALLE processer på maskinen. Fix: (a) `MonitorPollingController` kører nu **400 ms warm-up-polling** indtil første CPU/GPU-temp er der (max 45 s) og falder derefter tilbage til 2 s; (b) PawnIO-tjekket caches i 5 min. Målt: agent-start → første `monitor-state.json` = **3,33 s**, CPU/GPU-temp = **3,45 s** (LibreHardwareMonitor-init dominerer); launcherens ekstra ventetid er nu ≤0,4 s i stedet for ≤2 s.
+3. **Ikke-atomiske datafiler (datatab-risiko).** `ConfigManager.SaveConfig` og `LauncherItemsPersistence.Save` brugte `File.WriteAllText` direkte: crash/strømsvigt midt i en gemning kunne efterlade en tom/afkortet `config.json` (alle indstillinger/layout/overlay-position tabt) eller `items.json` (alle genveje væk). Fix: skriv til `.tmp` → kopiér til `.bak` (den netop skrevne, kendte-gode indhold) → `File.Move(..., overwrite:true)` (rename, atomisk på samme drev). `LoadConfig()`/`Load()` falder nu tilbage til `.bak` i stedet for defaults/tom liste.
+   - **Verificeret live:** `config.json` gjort 17 bytes korrupt → app startet → `config.json` = 16.144 bytes igen og **SHA256 identisk** med originalen (config nøgler som `GamingOverlayPositionPreset`, `Language`, `StartWithWindows` intakte). `config.json.bak` efter-repareret til gyldig kopi.
+
+FUNDET, MEN BEVIDST IKKE ÆNDRET (kræver beslutning/test):
+- **Død kode (stor):** `Helpers/Hardware/PresentMonFpsProvider.cs` og `Helpers/Launcher/PresentMonFpsProvider.cs` instantieres **aldrig** (`new PresentMonFpsProvider` findes ikke). `EtwFpsProvider` instantieres heller ikke — kun den statiske `RunStartupProbe` bruges (brugt af FPS setup-testen). Alt instans-koden i `EtwFpsProvider` (27 KB) er dermed ubrugt.
+- **`FpsMeter`-fallbacks er død kode:** `InitPerformanceCounters/InitWmi/InitNvidiaSmi` kører ved init og logger "Fallbacks: ...", men `PollWmiGpuUtilization()`/`PollNvidiaSmi()` kaldes **aldrig**, og `_gpuCounters` læses aldrig. Også ubrugt: `SetGpuUsage`, `GetCurrentFpsFormatted`, `IsInitialized`.
+- **`FpsMeter`-timer er 2 ms (500 Hz)** mens kommentaren og decay-konstanterne (`0.85`/`0.55`) er tunet til 50 Hz → FPS falder ~10× hurtigere til `--` end designet, og 500 wakeups/s holder CPU'en ude af dybe C-states. Kandidat: 20 ms. Kræver bruger-test af FPS-følelse.
+- **UAC ved hver launcher-opstart:** `App.OnStartup` starter agenten med `runas`, så Windows viser UAC hver gang (og først derefter begynder de ~3,5 s til temps). Watchdog'en bruger allerede den forhøjede scheduled task `IconGrid Monitor` (ingen UAC). Man kunne lade launcheren foretrække task'en og kun falde tilbage til `runas` — men der skal guards på en **forældet task** (peger på gammel exe-sti), ellers kan man ende uden agent.
+- `GpuTuningPage.xaml.cs` og `HardwarePage.xaml.cs` er næsten identiske kopier (samme metoder/linjenumre) — begge er wired i `SettingsWindow`, så rettelser skal huskes to steder.
+- `SystemMonitor` sætter `PingSeverity = Critical` når der slet ikke er ping-data (viser "--ms") → rød indikator ved netværksudfald. Ser bevidst ud, ikke ændret.
+
+VERIFIKATION (04-12-2026): `dotnet build` 0 fejl/0 advarsler; deployet til `C:\IconGrid`, SHA256 matcher (`7E63FAAD…`); ingen IconGrid-processer tilbage efter test; config/items uberørt (hash-verificeret).
+
+
+## Godkendte forbedringer implementeret (2026-12-04, trin for trin med build efter hvert trin)
+
+1. **Ingen UAC ved opstart (agenten startes via scheduled task).**
+   - NY `HardwareMonitorTaskManager.TryRunScheduledMonitorTaskForExecutable(exePath, log)` + `ScheduledMonitorTaskPointsAt()`: læser `schtasks /query /tn "IconGrid Monitor" /xml` og kræver at task'ens action peger på **den kørende** exe. Matcher den ikke (forældet task efter flyt/geninstallation), logges det og der faldes tilbage til `runas`.
+   - `App.OnStartup` foretrækker nu task'en; `MonitorAgentWatchdog` bruger samme verificerede kald.
+   - **Verificeret live:** start af `C:\IconGrid\IconGrid.exe` → agent **PID 6012** med parent **1412** (Task Scheduler), tom CommandLine (= forhøjet), `monitor-state.json` opdateret hvert sekund. Ingen UAC-prompt (en `runas`-start ville blokere til brugeren havde accepteret, og så ville ingen agent køre).
+
+2. **`FpsMeter` 2 ms → 20 ms** (500 Hz → 50 Hz). Matcher decay-konstanterne (0.85/0.55) og kommentaren; FPS falder ikke længere ~10× for hurtigt til `--`, og CPU'en vækkes 50 i stedet for 500 gange i sekundet.
+
+3. **Død kode fjernet** (build 0/0 efter hvert deltrin):
+   - Slettet `Helpers/Hardware/PresentMonFpsProvider.cs` og `Helpers/Launcher/PresentMonFpsProvider.cs` (blev aldrig instantieret).
+   - `Helpers/Hardware/EtwFpsProvider.cs` (27 KB, instans-flow der aldrig blev brugt) → NY `Helpers/Hardware/EtwProbeRunner.cs` med kun den statiske probe. **Output-formatet er bevaret** (`[EtwProbe] … => code`, som `FpsSetupService` + `icongrid-fps-setup.ps1` parser). Verificeret identisk: `StartTrace => 0`, DxgKrnl/DXGI/D3D9 `=> 0`, `OpenTrace => 257`.
+   - `FpsMeter.cs` omskrevet til kun det brugte: `SetFps`, `SetStickyHold`, `GetSnapshot`, decay + `FpsSnapshot`. Fjernet: PerfCounters/WMI/nvidia-smi-fallbacks (blev aldrig polled), `_gpuCounters`, `Initialize`, `SetGpuUsage`, `GetCurrentFpsFormatted`, `IsInitialized`, `System.Management`/WMI-afhængigheder.
+   - `IconGrid.csproj`: fjernet dødt `<Content Include="Tools\PresentMon\PresentMon-*.exe">`.
+   - `PROJECT_STRUCTURE.md` opdateret (EtwProbeRunner ind, PresentMon-linjer ud).
+
+VERIFIKATION: `dotnet build` 0 fejl/0 advarsler efter hvert trin; deployet til `C:\IconGrid` — SHA256 matcher (`D62FC7C0…`); ETW-probe kørt fra den nye build med identisk output; installer genbygget: `IconGrid-0.7.0-beta.7-Setup.exe` (59.751.445 bytes, 09:20:23). Ingen IconGrid-processer efterladt. Ikke committet/pushet.
+
+
+## Tray-ikon ved minimering (2026-12-04, brugerønske)
+
+BRUGER: "førhen lå IconGrid nede i tray-overflow når man minimerede — kan vi få det igen?"
+
+RODÅRSAG: Der var **ingen tray-implementering tilbage**. `LauncherWindowInterop` havde kun forældede kommentarer om "tray icon lifecycle" (ingen `NotifyIcon`/`Shell_NotifyIcon`), og `MainWindow.MinimizeButton_Click` satte `ShowInTaskbar = true; WindowState = Minimized` → en proceslinje-knap i stedet for tray.
+
+ÆNDRINGER:
+- **NY `Helpers/Launcher/TrayIconController.cs`** (namespace `IconGrid.Helpers` som resten af mappen): `System.Windows.Forms.NotifyIcon` + `ContextMenuStrip`; ikon hentes fra exe'en (`Icon.ExtractAssociatedIcon`); venstreklik = gendan; menu: Åbn IconGrid / Indstillinger / Afslut; tooltip afkortes til 63 tegn; `Show/Hide/Dispose` med try/catch så en shell-fejl aldrig kan vælte launcher'en.
+- **`Views/Launcher/MainWindow.xaml.cs`**: `_trayIcon` oprettes i ctor. `StateChanged` er nu det centrale sted: `WindowState == Minimized && !ShowInTaskbar` → vis tray-ikon (dækker minimer-knappen, systemmenuen og Win+D), ellers skjul. `MinimizeButton_Click` → `MinimizeToTray()` (`ShowInTaskbar=false` + Minimized). `RestoreFromTray()` (skjul ikon, Normal, `EnterFullMode()`, `Activate()`, Topmost-toggle), `OpenSettingsFromTray()` (gendan + åbn settings), `ActivateFromSecondInstance()` skjuler ikonet, og `ExitApplication()`/`Window_Closing` kalder `_trayIcon.Dispose()`.
+- Spil-adfærden **"Minimer til proceslinjen"** er uændret: `HideForGame` lader `ShowInTaskbar = true`, så den giver stadig en proceslinje-knap og **intet** tray-ikon.
+- Lokalisering (da+en): 4 nye nøgler `TrayShowLauncherLabel`, `TraySettingsLabel`, `TrayExitLabel`, `TrayTooltip` i `LocalizationHelper` + properties og `OnPropertyChanged` i `MainViewModel.Localization.cs`.
+- Docs: `README.md` fik afsnittet "Minimising the launcher (tray icon)"; `PROJECT_STRUCTURE.md` viser `TrayIconController.cs`.
+
+VERIFIKATION (04-12-2026):
+- `dotnet build` 0 fejl/0 advarsler (første build gav CS8604 på `SystemFonts.MenuFont`; rettet med `?? Control.DefaultFont`).
+- Deployet til `C:\IconGrid` — SHA256 matcher (`087B4451…`).
+- Live smoke-test (`.local-state\tray-smoke.ps1`, EnumWindows + `SW_MINIMIZE`/`SW_RESTORE`): efter minimize `iconic=True` og processen levede; efter restore `iconic=False` og processen levede → NotifyIcon-stien crasher ikke. `MainWindowHandle` er 0 på denne app (ingen proceslinje-knap), så testen finder vinduet via `EnumWindows`.
+- Installer genbygget: `IconGrid-0.7.0-beta.7-Setup.exe` (59.746.003 bytes, 09:29:07).
+- **Afventer bruger-verifikation:** minimer launcher'en → ikon i tray/overflow (Windows 11 placerer nye ikoner i "skjulte ikoner"-panelet; træk det ud for at pinne) → venstreklik gendanner, højreklik viser menuen.
+
+
