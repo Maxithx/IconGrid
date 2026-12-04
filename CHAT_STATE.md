@@ -4198,3 +4198,24 @@ Konsekvenser der ER accepteret: små resizes når tekstbredden skifter (kan give
 
 ---
 
+
+## Refaktorering runde 19: HardwareMonitorAgent delt i detection/targets/config-targets (2026-12-04)
+
+PROBLEM: efter runde 18 var `HardwareMonitorAgent.cs` stadig 2.718 linjer med `Run`-løkken, al spil-detektion, target-state-maskinen og config-target-valideringen i samme fil.
+
+LØSNING (kun kodeflytning; bygget + tabsfriheds-verificeret):
+
+| Fil | Linjer | Indhold |
+|---|---|---|
+| `HardwareMonitorAgent.cs` | **1.099** (−1.619) | konstanter, felter, `Run`-løkken, argument-parsing, proces-helpers (`ProcessIsAlive`, `ParentIsAlive`, `ShouldStartNativeFpsAgent`), `LogThrottled`, `ParseTemperatureValue`, `ResolveActiveGameName`, state-skrivning (`WriteSnapshot`, `WriteFpsState`, `MoveWithRetry`) |
+| `HardwareMonitorAgent.Detection.cs` | **589** (ny) | `TryGetForegroundGamePid`, `TryGetForegroundProcessPid`, `TryGetBootstrapGamePid`, `TryGetForegroundWindowProcess`, `TryGetWindowSize`, `TryGetVisibleGamePidFallback`, `ScoreVisibleWindowCandidate`, `IsNonRenderingProcess`, `IsShellWindowClass`, `LooksLikeOverlayWindow`, `GetExtendedWindowStyle`, `IsLikelyGameForegroundWindow`, `HasGamePresentationSurface` |
+| `HardwareMonitorAgent.Targets.cs` | **661** (ny) | `TryUpdateForegroundGameTarget`, `UpdateConfirmedForegroundGamePid`, sticky/frame-signal-helpers, `AttemptExternalGameRegistration`, `TryAutoRegisterExternalGame`, `TryApplyExternalGameResolution`, `TryGetCompatibleConfigForegroundPid` |
+| `HardwareMonitorAgent.ConfigTargets.cs` | **417** (ny) | config-target-validering og -oprydning: `IsConfiguredTargetAlive`, `IsConfiguredTargetAuthoritative`, `HasConfiguredTargetIdentity`, `DoesConfigRootProcessStillMatch`, `MatchesConfigTargetProcess`, launcher-name-checks, `TryClearStaleFpsTarget*`, `AnyProcessMatchesConfigTarget` |
+
+Snittene ligger ved doc-kommentar-grænser (841, 1414, 2059 i den daværende fil), og alle partials er `public static partial class` med samme usings + file-scoped namespace.
+
+VERIFIKATION AF TABSFRIHED: 2.430 trimmede ikke-tomme linjer → 2.469, **0 mangler** (39 ekstra = headers/klassehoveder).
+Build 0 fejl/0 advarsler; deployet til `C:\IconGrid`; agenten starter korrekt (`Hardware monitor agent started`) og skriver `Snapshot:` hvert sekund.
+
+Status for agent-filen: 3.501 → 1.099 linjer over to runder (18+19), fordelt på 6 partials + `FpsState.cs`.
+
