@@ -69,6 +69,8 @@ namespace IconGrid.Views
         private string _overlayCustomColorButtonText = "Custom color...";
         private string _overlayScaleTitleText = string.Empty;
         private string _overlayScaleIntroText = string.Empty;
+        private string _overlayBackgroundHeightLabel = string.Empty;
+        private string _overlayBackgroundHeightDescription = string.Empty;
         private string _fpsSetupTitleText = string.Empty;
         private string _fpsSetupIntroText = string.Empty;
         private string _refreshFpsSetupButtonText = string.Empty;
@@ -218,6 +220,20 @@ namespace IconGrid.Views
         {
             get => _overlayScaleIntroText;
             private set => SetField(ref _overlayScaleIntroText, value);
+        }
+
+        /// <summary>Label for the overlay bar background height slider (Overlay size card).</summary>
+        public string OverlayBackgroundHeightLabel
+        {
+            get => _overlayBackgroundHeightLabel;
+            private set => SetField(ref _overlayBackgroundHeightLabel, value);
+        }
+
+        /// <summary>Help text for the overlay bar background height slider.</summary>
+        public string OverlayBackgroundHeightDescription
+        {
+            get => _overlayBackgroundHeightDescription;
+            private set => SetField(ref _overlayBackgroundHeightDescription, value);
         }
 
         public string FpsSetupTitleText
@@ -1004,6 +1020,8 @@ namespace IconGrid.Views
                 OverlayCustomColorButtonText = "Brugerdefineret farve...";
                 OverlayScaleTitleText = "Overlay størrelse";
                 OverlayScaleIntroText = "Juster overlayets fysiske størrelse og standard scale per opløsning. Træk i sliders her, eller brug overlayets egen slider — begge gemmer automatisk.";
+                OverlayBackgroundHeightLabel = "Overlay baggrundshøjde";
+                OverlayBackgroundHeightDescription = "Højden på gaming overlayets baggrundsbjælke i px (før overlay-skalering). Standard er 20 px.";
                 FpsSetupTitleText = "FPS setup status";
                 FpsSetupIntroText = "FPS via ETW kræver adgang til ydelsesloggen. Installeren tilføjer den installerede bruger automatisk og tester FPS-adgangen med det samme — IconGrids FPS-agent kører forhøjet, så FPS virker normalt uden at du skal logge af og på. Her kan du se den faktiske ETW-test og køre fixet manuelt.";
                 RefreshFpsSetupButtonText = "Opdater FPS setup-status";
@@ -1017,7 +1035,7 @@ namespace IconGrid.Views
                 ResolutionDefaultsTitleText = "Standard scale per opløsning";
                 ResolutionDefaultsIntroText = "Vælg den standard overlay-scale IconGrid bruger, når skærmen skifter til hver opløsning. Juster sliders her, eller træk i overlayets egen slider — begge steder gemmer som standard.";
                 OverlayPositionTitleText = "Standard placering";
-                OverlayPositionIntroText = "Vælg hvor gaming overlayet skal placeres på skærmen. Ved opløsningsskift (spil start/luk) springer overlayet tilbage til denne placering. 'Brugerdefineret' beholder den position du selv trækker overlayet til.";
+                OverlayPositionIntroText = "Vælg hvor gaming overlayet skal placeres på skærmen. Ved opløsningsskift (spil start/luk) springer overlayet tilbage til denne placering. Trækker du selv overlayet til en anden position, skifter valget automatisk til 'Brugerdefineret', og den position huskes.";
                 OverlayPositionPresetItems = new List<KeyValuePair<string, string>>
                 {
                     new("TopLeft", "Top venstre"),
@@ -1080,6 +1098,8 @@ namespace IconGrid.Views
                 OverlayCustomColorButtonText = "Custom color...";
                 OverlayScaleTitleText = "Overlay scale";
                 OverlayScaleIntroText = "Adjust the overlay's physical size and default scale per resolution. Drag any slider here, or use the overlay's own slider — both save automatically.";
+                OverlayBackgroundHeightLabel = "Overlay background height";
+                OverlayBackgroundHeightDescription = "Height of the gaming overlay bar background in px (before overlay scaling). Default is 20 px.";
                 FpsSetupTitleText = "FPS setup status";
                 FpsSetupIntroText = "IconGrid FPS via ETW needs performance-log access. The installer adds the installing user automatically and tests FPS access right away — IconGrid's FPS agent runs elevated, so FPS normally works without signing out. Check the real ETW test result here or run the fix manually.";
                 RefreshFpsSetupButtonText = "Refresh FPS setup status";
@@ -1093,7 +1113,7 @@ namespace IconGrid.Views
                 ResolutionDefaultsTitleText = "Default scale per resolution";
                 ResolutionDefaultsIntroText = "Choose the default overlay scale IconGrid uses when the display switches to each resolution. Adjust any slider here, or drag the overlay's own slider — both save as the default.";
                 OverlayPositionTitleText = "Default position";
-                OverlayPositionIntroText = "Choose where the gaming overlay sits on screen. When the display resolution changes (game start/exit), the overlay snaps back to this placement. 'Custom' keeps the position you drag the overlay to.";
+                OverlayPositionIntroText = "Choose where the gaming overlay sits on screen. When the display resolution changes (game start/exit), the overlay snaps back to this placement. Dragging the overlay somewhere else switches the choice to 'Custom' automatically and remembers that position.";
                 OverlayPositionPresetItems = new List<KeyValuePair<string, string>>
                 {
                     new("TopLeft", "Top left"),

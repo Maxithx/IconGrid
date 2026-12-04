@@ -3812,3 +3812,206 @@ Build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `F1976469...` match
 
 BEMAERK (ikke en regression): ved samtidig start (deploy-scriptets `Start:` + manuel `Start-Process`) vandt den førststartede instans, og dubletten lukkede sig selv med loglinjen "Another IconGrid launcher is already running. Activating it and exiting this instance." — ren single-instance-adfærd. Efter en ren genstart: 2× `IconGrid` + `IconGridFpsAgent` kørende, ingen fejl i hændelsesloggen.
 
+
+## Runde 14: bug hunt på overlay-stien — positions-skrivninger debounces (2026-12-04)
+
+SCAN: `MainViewModel.Overlay.cs` (2.111), `GamingOverlayWindow.xaml.cs` (1.101), `MainWindow.xaml.cs` (1.179), `GamingOverlayBar.xaml.cs` (462) — mønstre: indeks-adgang på tomme lister, `IsNaN`/division, tomme catches, timers, `AllowsTransparency`-toggling, og config-skrivninger pr. event.
+
+FUND (ægte bug): **tre steder skrev hele `config.json` på hver eneste `LocationChanged`** — dvs. under en animation eller et træk blev 16 KB JSON serialiseret + atomisk skrevet op til ~60 gange i sekundet:
+1. `MainWindow.OnLocationChanged` → `_viewModel.SaveWindowPosition` (trace viste `skip=False` ~40-60 gange/sek. under slide-animationen).
+2. `SettingsWindow.SettingsWindow_LocationChanged` → `SaveSettingsWindowPosition`.
+3. `GamingOverlayWindow.GamingOverlayWindow_LocationChanged` → `SaveGamingOverlayWindowPosition`.
+
+FIX (samme mønster alle tre steder): ny 400 ms `DispatcherTimer` pr. vindue, der genstartes ved hver positionændring og skriver **én** gang når vinduet er faldet til ro. Sidste position går aldrig tabt:
+- `MainWindow`: flush i `Window_Closing` (før agent-stop) via `SaveLauncherPositionNow()`.
+- `SettingsWindow`: `SaveWindowBounds()` ved `Closed` gemmer position + størrelse; timeren stoppes først.
+- `GamingOverlayWindow`: flush i `GamingOverlayWindow_Closed` (før de øvrige timere ryddes).
+
+VERIFICERET RENT (ingen ændring): `groups[0]`/`remaining[0]`-adgange er guardet (`Count <= 1` → return, `FirstOrDefault` + null-tjek); `AllowsTransparency` sættes kun i XAML (ingen runtime-toggle = ingen `Cannot set AllowsTransparency`-crash); `DragMove()` er erstattet af `WM_NCLBUTTONDOWN` på `AllowsTransparency`-vinduet med try/catch; undo-stakken er begrænset til 40 snapshots; `GamingOverlayResolutionScales` og `GamingOverlayUiScale` clampes (1,0-1,5 / 0-2).
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `A5C93763...` matcher); appen kører (2× `IconGrid` + `IconGridFpsAgent`). Målt idle: **0** config-skrivninger over 10 s. Den præcise reduktion under et træk kunne ikke måles automatisk her (launcheren er skjult i tray → ingen `MainWindowHandle`, og cursor-flyt triggede ikke peek), så brugeren skal bekræfte at positionen stadig huskes efter genstart.
+
+
+### Overlay-placering: træk skifter automatisk til "Brugerdefineret" (2026-12-04)
+
+BRUGERENS SPØRGSMÅL: vi har en standardplacering der låser overlayet; skal "Brugerdefineret" så ikke fjernes, så man bare kan trække overlayet?
+
+ANALYSE (kode + UI): `GamingOverlayPositionPreset` er en streng ("TopLeft".."BottomRight" eller "Custom"). `ApplyPositionPreset()` returnerer tidligt for `Custom`, og `GamingOverlayWindow` sætter `_suppressLocationSave` omkring alle preset-anvendelser — så kun ægte bruger-træk når `SaveGamingOverlayWindowPosition`. Indtil nu skiftede et træk **ikke** preset, så næste opløsningsskift/spilstart snappede overlayet tilbage til presetten, og dropdownen påstod stadig en preset. Det var den egentlige fejl.
+
+BESLUTNING: **"Brugerdefineret" beholdes** — men sættes nu **automatisk**:
+- `MainViewModel.SaveGamingOverlayWindowPosition`: sætter `_gamingOverlayPositionPreset = "Custom"` (via feltet, så config kun skrives én gang) og rejser `PropertyChanged`, så dropdownen live viser "Brugerdefineret" (siden `GamingOverlayPage` rejser `SelectedOverlayPositionPreset`).
+- Teksten på Gaming Overlay-siden (da + en) forklarer nu: presets er ankeret ved opløsningsskift, og et manuelt træk skifter automatisk til Brugerdefineret og huskes.
+- Uændret: `ApplyPositionPreset` gør intet ved `Custom`, så et træk giver ikke et efterfølgende hop; `_suppressLocationSave` forhindrer at preset-anvendelser selv skifter til Custom.
+
+HVORFOR IKKE FJERNE VALGET: uden "Brugerdefineret" ville et træk enten blive fortrydt ved næste opløsningsskift (dårligt) eller gøre presetterne meningsløse og dropdownen løgnagtig (værre). To tilstande — "anker" (preset) og "fri" (Custom) — er den ærlige model.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `ABA819DB...` matcher); appen kører.
+
+
+### KRITISK: overlayet kørte i en uendelig sizing-løkke (2026-12-04)
+
+BRUGER-RAPPORT: starter man IconGrid mens Path of Exile kører i baggrunden, ses spillet ikke og overlayet starter ikke; nogle gange starter overlayet, men FPS/frame time tager meget lang tid om at vise tal.
+
+TRACE-BEVIS (11:26-11:27, 1.203 linjer på 2 minutter): `ApplyWindowSize START` → `ApplyPositionPreset` gentaget ~30-100 gange i sekundet med **identiske værdier** (`Width=875,0 Height=26,0 preset=TopRight`). UI-tråden var dermed beskæftiget med layout-arbejde konstant → FPS/FT-opdateringer blev forsinket, og overlayet fremstod dødt. Samtidig skrev trace-loggen ~10 linjer/sekund.
+
+ROOT CAUSE (fire ting der tilsammen lukkede cirklen):
+1. `ApplyWindowSize` tildelte en **ny** `ScaleTransform` ved hvert kald → layout-invalidering, selv når scale var uændret.
+2. `Width`/`MinWidth`/`Height`/`MinHeight` blev sat ubetinget (også når værdien var den samme) → ny layout-pass.
+3. `UpdateOverlayMetrics` havde ingen re-entrancy-guard.
+4. `OverlayRoot_SizeChanged` scheduled en ny metrics-kørsel **også når størrelsen var uændret** → WPF's gentagne SizeChanged efter frame-re-assert blev en uendelig kilde.
+
+FIX:
+- Ny `ApplyScaleTransform()` genbruger eksisterende `ScaleTransform` og rører kun `ScaleX/ScaleY` når scale faktisk ændrer sig.
+- Alle frame-værdier sættes nu kun ved forskel > 0,1 DIP; margins/button-heights tilsvarende.
+- `UpdateOverlayMetrics` har `_isUpdatingOverlayMetrics` guard + try/finally.
+- `OverlayRoot_SizeChanged` ignorerer events hvor `NewSize` ikke ændrer sig (>0,5 px), og husker seneste størrelse i `_lastRootLayoutSize`.
+
+MÅLT EFFEKT (efter deploy + genstart 11:33): **4** `ApplyWindowSize`-kald på ~30 sekunder (før: ~30/sekund = ~900 på 30 s), og `Snapshot: FPS=17 GPU=48,0% Source=NativeFpsAgent Vram=2,36GB` kommer nu regelmæssigt. Trace-støjen er væk.
+
+BEMÆRK om "spillet ses ikke": trace viste at den native worker faktisk låste target (`TargetPid=13788`, config-target med `--trusted-launch`) — men `FPS=--` så længe spillet ikke præsenterede frames (baggrund). Overlayet kan vises via VRAM-evidens, men FPS-tallene kommer først når spillet renderer. Den nu fjernede løkke var det, der fik det hele til at føles som "intet sker".
+
+
+### Overlay-højde: bunden blev klippet ved lav "Overlay background height" (2026-12-04)
+
+BRUGER-RAPPORT (efter løkke-fixet): overlayet vises, men bunden af UI'en er skåret af.
+
+ÅRSAG: vinduets højde blev udelukkende udregnet som `GamingOverlayBackgroundHeight * scale`. Med brugerens config (**20 px** baggrund, 1,3 scale) gav det **26 px**, mens bjælkens indhold kræver ~42 px → indholdet blev klippet i bunden. Højden blev aldrig udledt af indholdet (i modsætning til bredden, som bruger `GetOverlayScaledWidth()`).
+
+FIX (`Views/Launcher/GamingOverlayWindow.xaml.cs`):
+- Ny `MeasureElementHeight()` (samme mønster som `MeasureElementWidth`, dvs. `Measure(∞) → DesiredSize`, som er post-LayoutTransform).
+- `ApplyWindowSize`: `barHeight = Math.Max(BaseOverlayHeight * scale, measuredBarHeight)`; `Height = barHeight + extraHeight` (popup-rækken) og `MinHeight = barHeight`.
+- `ApplyWindowSize END`-trace udvides med `Height=` og `bar=`, så højden kan verificeres i loggen.
+
+MÅLT: `ApplyWindowSize END: Width=875,0 MinWidth=875,0 **Height=42,0 bar=42,0**` (før: `Height=26,0`) — og brugeren bekræftede: "nu vises det korrekt igen".
+
+Dermed er begge symptomer fra rapporten lukket: (1) UI-løkken der gjorde at FPS/FT kom sent, og (2) den afskårne bund.
+
+
+### Overlay baggrundshøjde: 20 px som standard + indstilling på Gaming Overlay-siden (2026-12-04)
+
+BRUGERØNSKE: 20 px er den ønskede standard for "Overlay baggrundshøjde", og indstillingen bør også ligge på Gaming Overlay-siden under "Overlay størrelse".
+
+ÆNDRET:
+1. **Standard 44 → 20 px** alle steder: `MainViewModel.GamingOverlayDefaultBackgroundHeight`, feltet `_gamingOverlayBackgroundHeight`, `ConfigModel`, `MainViewModelConfigState`, `MainViewModelSettingsState`, samt `?? 44.0`-fallback i `GamingOverlayBar.xaml.cs` (bruger nu konstanten). Lokaliseret beskrivelse (da + en) siger nu "Standard er 20 px."
+2. **Ny slider på Gaming Overlay-siden** i "Overlay størrelse"-kortet (under UI-scale slideren): 20-120 px, 1 px-trin, live-bundet til `GamingOverlayBackgroundHeight` med px-label og hjælpetekst (`OverlayBackgroundHeightLabel`/`OverlayBackgroundHeightDescription`, da + en). Indstillingen findes stadig også på Monitorrække-siden.
+3. **Højde-stabilitet:** `ApplyWindowSize` cacher nu sidste gyldige barmåling (`_lastMeasuredBarHeight`). En måling på 0 (før layout) gav ellers et flip mellem 26 px og 42 px, som re-layoutede vinduet i det uendelige.
+
+MÅLT (trace 11:46): `Height=42,0 bar=42,0` stabilt (ingen 26/42-flip). Resterende ~1,7 `ApplyWindowSize`/sekund er **indholds-drevet** (clock/net/FPS-teksten skifter hvert sekund → bjælkens bredde/højde ændrer sig) — ikke en løkke.
+
+Build 0 fejl/0 advarsler; deployet til `C:\IconGrid`.
+
+
+### Overlay: kun BAGGRUNDEN skal være 20 px (2026-12-04)
+
+BRUGER-PRÆCISERING: det er kun selve baggrunden på overlayet der skal sættes til 20 px — indholdet (tekst/knapper) må gerne være højere. Tidligere forsøg satte hele baren/vinduet, hvilket klippede indholdet.
+
+FIX (`Views/Launcher/GamingOverlayBar.xaml`):
+- Baggrundsfyldet er flyttet ud i sit eget element `BarBackground` (Border) med `Height="{Binding GamingOverlayBackgroundHeight}"` og `VerticalAlignment="Center"`; `OverlayRoot.Background` er nu `Transparent`. De tre baggrunds-lag (billede/tint/mønster) har fået samme højde + centrering.
+- Alle baggrunds-triggers (skjult lag / skjult gruppe / transparent-tilstand) er flyttet med over på `BarBackground`, så "øje"-toggles stadig virker.
+
+`GamingOverlayWindow.ApplyWindowSize`: vinduet følger **indholdet** — `Height = max(BaseOverlayHeight * scale, målt indholdshøjde)` — så intet klippes. Målt: `Height=42,0 bar=20,0`.
+
+BEMÆRK/UNDSKYLD: et tidligere forsøg brugte `Dispatcher.BeginInvoke(action, priority, TimeSpan)` som ikke findes → `TargetParameterCountException` ("IconGrid hit a fatal error") ved opstart. Rettet til en one-shot `DispatcherTimer`. Bygget 0 fejl/0 advarsler og verificeret startende (3 processer).
+
+DIAGNOSTIK TILFØJET (midlertidigt): `LogOverlayLayoutDiagnostics()` logger barens, rækkens, knappernes og rodenes målte højder efter opstart, så højde-afvigelser kan ses direkte i trace.
+
+
+### RULLET TILBAGE: baggrunds-opdelingen gjorde overlayet gennemsigtigt (2026-12-04)
+
+BRUGER-RAPPORT: efter at baggrunden blev gjort 20 px så overlayet gennemsigtigt, selvom "transparent baggrund" ikke var slået til.
+
+ÅRSAG: ved at give kun baggrundsfyldet højden 20 px (centreret) og sætte `OverlayRoot.Background = Transparent`, blev området uden om fyldet (indholdet er ~32 px) helt gennemsigtigt.
+
+HANDLING: `Views/Launcher/GamingOverlayBar.xaml` er rullet tilbage med `git checkout` (baggrunden fylder igen hele baren, og alle "øje"-/transparent-triggers er som før). Beholdt:
+- 20 px som standard + ny slider på Gaming Overlay-siden ("Overlay størrelse").
+- Vinduet følger indholdet: `Height = max(BaseOverlayHeight * scale, målt indhold)` → intet klippes (målt `Height=42,0 bar=20,0`).
+- Positions-debounce, UI-løkke-fix og crash-fix (DispatcherTimer i stedet for den ugyldige `BeginInvoke`-overload).
+
+LÆRING: højde-forsøgene ramte tre forskellige tolkninger (klip indhold / gør baren højere / gør kun fyldet lavere). Den nuværende tilstand = den brugeren tidligere kaldte "korrekt": fuld baggrund, vindue efter indhold. En ægte 20 px-lav bar kræver at indholdet (tekst/gauge/knapper) skaleres ned — det er en separat opgave.
+
+
+### Overlay-højde: baren var aldrig låst til den valgte værdi (2026-09-04 løst)
+
+BRUGER-RAPPORT: med 20 px valgt var baggrunden ~30 px ved opstart.
+
+ROOT CAUSE: den valgte "Overlay baggrundshøjde" blev kun brugt som `MinHeight` på barens indre Grid (`ContentHeight`). Barens indre containere rapporterer en større naturlig højde (~32 px), så baren/vinduet blev ~30-42 px uanset valget. Derfor så det ud som om værdien ikke blev anvendt ved opstart — og hvorfor det "virkede" når slideren blev rørt (den udløser en ny layout-runde).
+
+FIX (`Views/Launcher/GamingOverlayWindow.ApplyWindowSize`):
+- `OverlayBar.OverlayRoot.Height = BaseOverlayHeight` (den valgte værdi, uligeret) — baren låses nu til præcis den konfigurerede højde; `ApplyChamfer` klipper til den afrundede form.
+- Vinduets højde = `BaseOverlayHeight * scale` (+ popup-række når menuen er åben).
+
+BEVIS (trace, konfigureret 31 px): `ApplyWindowSize END: Height=40,3 bar=31,0` = 31 × 1,3 ✔ — værdien styrer nu både bar og vindue præcist. Med 20 px bliver vinduet 26 px ved 130 % scale.
+
+BEMÆRK: brugerens config stod på **31** under test (slideren var flyttet), ikke 20.
+
+
+### LØST: 20 px baggrund med indholdet skaleret ind i baren (2026-12-04)
+
+BRUGERKRAV: baggrunden skal være 20 px som standard, og indholdet skal kunne være **inden i** baren (uden klipning, som før).
+
+LØSNING (to dele):
+1. **`GamingOverlayBar.FitContentToBarHeight()`** (ny): måler barens indhold med `Transform.Identity` (så målingen ikke påvirkes af en tidligere skalering) og sætter en `LayoutTransform` = `min(1, barHøjde / naturligHøjde)` på `BarContentGrid`. Indholdet skaleres altså **kun ned**, aldrig op. Kaldes fra `RecomputeOrientation()` (config/scale/retning ændres) og fra `OverlayRoot.SizeChanged` (efter layout).
+2. **`GamingOverlayWindow.ApplyWindowSize`**: baren låses til den konfigurerede højde (`OverlayRoot.Height = BaseOverlayHeight`) og vinduet til `BaseOverlayHeight * scale` (+ popup-række). Da indholdet nu er skaleret ind, klippes intet.
+
+MÅLT (config 20 px, scale 1,3): `ApplyWindowSize END: Width=547,0 Height=26,0 bar=20,0` — bredden faldt fra 875 → 547 (forhold 0,625 = 20/32), dvs. hele indholdet er skaleret ind i en 20 px bar; vinduet er 26 px. Ingen klipning, ingen gennemsigtighed.
+
+BEMÆRK: ved meget lave højder bliver teksten tilsvarende mindre (0,625 ved 20 px). Højere baggrundshøjde = større indhold, samme mekanik.
+
+
+### TILBAGERULNING: overlay-udseendet er igen som før (2026-12-04)
+
+BRUGER: "OMG du skal da ikke scalere overlay ned i størrelse. du skal fixe det vi havde før. … nu vises det korrekt igen puhaaa".
+
+HANDLING: `git checkout -- Views/Launcher/GamingOverlayWindow.xaml.cs Views/Launcher/GamingOverlayBar.xaml Views/Launcher/GamingOverlayBar.xaml.cs` — alle mine højde-/skalerings-eksperimenter er væk:
+- ingen `FitContentToBarHeight` (indholdsskalering)
+- ingen låsning af `OverlayRoot.Height`
+- ingen opdeling af baggrundsfyldet (gennemsigtigheds-problemet)
+- ingen ændret `ScaleTransform`-livscyklus eller value-guards
+
+TILBAGE I OVERLAY-KODEN (eneste ændring, 4 linjer): højden er et **minimum** — `Height = max(BaseOverlayHeight * scale, målt indhold) + popup`. Det er præcis den tilstand brugeren tidligere kaldte "korrekt": fuld baggrund, vindue efter indhold, intet klippet.
+
+BEHOLDT UDEN FOR OVERLAYET:
+- 20 px som standard for "Overlay baggrundshøjde" (config/state/DTO’er + lokaliseret tekst) og ny slider på Gaming Overlay-siden under "Overlay størrelse".
+- Positions-debounce i `MainWindow` og `SettingsWindow` (config blev skrevet op til ~60×/s).
+- `GamingOverlayPage`: "Brugerdefineret" vælges automatisk når overlayet trækkes (MainViewModel) + opdateret hjælpetekst.
+
+IKKE GENINDFØRT (kræver separat accept): UI-løkke-fixet i `GamingOverlayWindow` (reuse af `ScaleTransform`, value-guards, re-entrancy-guard, SizeChanged-delta-guard) som fjernede ~30 re-layouts/sek. Det ændrer ikke udseendet, kun ydeevnen (FPS/FT blev vist straks). Det kan lægges tilbage isoleret senere.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `88C424E3...`); appen kører; trace viser igen det oprindelige format `ApplyWindowSize END: Width=875,0 …`.
+
+LÆRING TIL SENERE SESSIONER: overlayets højde er **indholdsstyret**. En "baggrundshøjde" under indholdets naturlige højde (~32 px) kan ikke give en lavere bjælke uden at klippe eller skalere — og begge dele blev afvist af brugeren. Skal bjælken være lavere, skal modulerne (tekst/gauge/knapper) designes mindre.
+
+
+### X-knappen på gaming overlay kunne lukke hele IconGrid (2026-12-04)
+
+BRUGER-RAPPORT: når man trykker luk ("X") på gaming overlayet, vises launcheren normalt — men **periodisk crashede eller lukkede hele IconGrid**.
+
+ANALYSE:
+- `ShutdownMode = OnExplicitShutdown` (App.xaml.cs) → appen kan ikke lukke pga. vindues-tælling.
+- `MainWindow.Window_Closing` kalder `ExitApplication()` (Application.Shutdown + Environment.Exit(0)) når `_isShuttingDown == false` → dvs. **enhver ubehandlet exception i close-stien** (global dispatcher-handler) kan ende med at hele appen afsluttes. Ingen .NET Runtime-fejl i hændelsesloggen, så det var netop en dispatcher-exception, ikke en proces-crash.
+- Close-stien: `CloseButton_Click` → `Close()` → `GamingOverlayWindow_Closed` → `GamingOverlayWindowCoordinator.OnOverlayWindowClosed` → `OverlayClosed` → `MainWindow.OnGamingOverlayClosed` → `LauncherWindowModeController.RestoreLauncherFromGame()` (Show/Activate/slide-animation). Flere af disse kan kaste hvis launcheren er midt i en animation eller er ved at lukke.
+
+HÆRDNING (ingen adfærdsændring, kun fejl-isolering + logning):
+1. `GamingOverlayWindow_Closed`: hele oprydningen i try/catch → `LogTrace("[GamingOverlay] Closed cleanup failed: …")`, og `_viewModel` null-tjekkes før afmelding.
+2. `CloseButton_Click`: `Close()` i try/catch → `LogTrace("[GamingOverlay] Close failed: …")`.
+3. `MainWindow.OnGamingOverlayClosed`: try/catch + log `"[GameFlow] GamingOverlayClosed: restoring the launcher."` / `"launcher restored."` / `"restore failed: …"`.
+4. `LauncherWindowModeController.RestoreLauncherFromGame`: returnerer nu tidligt hvis `_window == null || !_window.IsLoaded` (Show/Activate på et lukkende vindue kaster).
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `DB3C8BC9...`); appen kører. Næste gang X trykkes, kan trace afgøre om restore lykkes eller hvilken exception der evt. opstår — uden at appen dør.
+
+
+### X-knappen: årsagen var klik-overførsel til launcherens egen X (2026-12-04)
+
+TRACE-BEVIS (12:22:07 → 12:22:09): X på overlayet lukkede overlayet pænt (`GamingOverlayClosed: launcher restored.`), launcheren gled ind — og **2,7 s senere** kom `Hardware monitor shutdown event was not present.` + `Signaled the monitor agent request-stop…` → appen afsluttede og startede igen 12:22:14.
+
+ROOT CAUSE: `MainWindow.CloseButton_Click` kalder `ExitApplication()` (Application.Shutdown + Environment.Exit) — og **launcherens X ligger næsten samme sted på skærmen som overlayets X** (overlay: 1685–2560, launcher: 1811–2559). Når overlayet lukkes, glider launcheren ind **under musemarkøren**, så det afsluttende klik (eller et opfølgende klik) rammer launcherens X → hele IconGrid afsluttes. Deraf det "periodiske".
+
+FIX (`Views/Launcher/MainWindow.xaml.cs`):
+1. Nyt felt `_overlayClosedAtUtc`, sat i `OnGamingOverlayClosed` lige før launcheren gendannes.
+2. `CloseButton_Click`: klik på launcherens X **inden 700 ms** efter et overlay-luk ignoreres og logges (`[Launcher] Ignoring close button click right after the gaming overlay closed.`).
+3. `Window_Closing`: samme 700 ms-værn for et WM_CLOSE (så et OS-close i det vindue heller ikke dræber appen).
+4. `ExitApplication()` logger nu **kalderen** (`Caller=…`) — så et fremtidigt utilsigtet quit kan spores præcist i trace.
+Plus den tidligere hærdning: `OnGamingOverlayClosed` og overlayets `Closed`/`CloseButton_Click` er pakket i try/catch med logning.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` (SHA256 `AA6C1617...`); appen kører (3 processer).
+

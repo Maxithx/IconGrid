@@ -12,7 +12,7 @@ namespace IconGrid.ViewModels.Settings
         public StartupLaunchMode StartupLaunchMode { get; init; }
         public double UiScale { get; init; }
         public double GamingOverlayUiScale { get; init; }
-        public double GamingOverlayBackgroundHeight { get; init; } = 44;
+        public double GamingOverlayBackgroundHeight { get; init; } = 20;
         public double GamingOverlayFpsResponsiveness { get; init; }
         public bool GamingOverlayTransparentBackground { get; init; }
         public bool GamingOverlayAutoTransparentBackground { get; init; }

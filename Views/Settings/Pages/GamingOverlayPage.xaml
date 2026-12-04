@@ -1092,6 +1092,37 @@
 
                                     <Border Style="{StaticResource SettingsGroupCardStyle}">
                                         <StackPanel>
+                                            <TextBlock Margin="0,0,0,0"
+                                                       Text="{Binding OverlayBackgroundHeightLabel, RelativeSource={RelativeSource AncestorType={x:Type views:GamingOverlayPage}}}"
+                                                       Foreground="{Binding DataContext.TopBarForeground, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                            <Grid Margin="0,6,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Slider Minimum="20"
+                                                        Maximum="120"
+                                                        TickFrequency="1"
+                                                        SmallChange="1"
+                                                        LargeChange="5"
+                                                        IsSnapToTickEnabled="True"
+                                                        Value="{Binding GamingOverlayBackgroundHeight, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                        Style="{StaticResource ModernSliderStyle}" />
+                                                <TextBlock Grid.Column="1"
+                                                           Margin="12,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                           Text="{Binding GamingOverlayBackgroundHeight, StringFormat={}{0:F0} px}" />
+                                            </Grid>
+                                            <TextBlock Margin="0,6,20,0"
+                                                       TextWrapping="Wrap"
+                                                       Text="{Binding OverlayBackgroundHeightDescription, RelativeSource={RelativeSource AncestorType={x:Type views:GamingOverlayPage}}}"
+                                                       Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource SettingsGroupCardStyle}">
+                                        <StackPanel>
                                     <TextBlock Margin="0,0,0,0"
                                                Text="{Binding ResolutionDefaultsTitleText, RelativeSource={RelativeSource AncestorType={x:Type views:GamingOverlayPage}}}"
                                                FontSize="14"

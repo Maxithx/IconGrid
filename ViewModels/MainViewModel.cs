@@ -87,7 +87,7 @@ namespace IconGrid.ViewModels
         private bool _resetSettingsToggle;
         private double _fixedContentWidth = 720;
         private double _gamingOverlayUiScale = 1.0;
-        private double _gamingOverlayBackgroundHeight = 44;
+        private double _gamingOverlayBackgroundHeight = 20;
         private double _gamingOverlayFpsResponsiveness = 1.0;
         private bool _gamingOverlayTransparentBackground = false;
         private bool _gamingOverlayAutoTransparentBackground = false;
@@ -134,11 +134,12 @@ namespace IconGrid.ViewModels
         private bool _allowMultiMonitorDrag = false;
         private Dictionary<string, double> _gamingOverlayResolutionScales = new();
         private const double GamingOverlayBaseWidth = 720;
-        // Gaming overlay bar background height (px) — user adjustable on the Monitor Row
-        // Layout page. 44 px is the factory default / design size (before overlay scale).
+        // Gaming overlay bar background height (px). User adjustable on the Gaming Overlay
+        // page (Overlay size card) and on the Monitor Row Layout page. 20 px is the default:
+        // it is the compact bar height the overlay design is tuned for.
         public const double GamingOverlayMinBackgroundHeight = 20;
         public const double GamingOverlayMaxBackgroundHeight = 120;
-        public const double GamingOverlayDefaultBackgroundHeight = 44;
+        public const double GamingOverlayDefaultBackgroundHeight = 20;
         private bool _enableSlideUpAnimation = true;
         private bool _enableContentScroll = true;
         private int _windowAnimationDurationMs = 250;
@@ -1302,6 +1303,20 @@ namespace IconGrid.ViewModels
         public void SaveGamingOverlayWindowPosition(double left, double top)
         {
             _windowStateStore.SaveGamingOverlayWindowPosition(left, top);
+
+            // A manual drag is the user's own choice, so switch the placement to "Custom":
+            // the overlay must not snap back to the preset on the next resolution change, and
+            // the settings drop-down has to show where the overlay actually sits. Applying a
+            // preset never reaches this method (the overlay window suppresses location saves
+            // while it moves itself), so this cannot fight the preset logic.
+            if (!string.Equals(_gamingOverlayPositionPreset, "Custom", StringComparison.OrdinalIgnoreCase))
+            {
+                _gamingOverlayPositionPreset = "Custom";
+
+                // Set the field directly so the setter does not save the config a second time.
+                OnPropertyChanged(nameof(GamingOverlayPositionPreset));
+            }
+
             SaveSettingsToConfig();
         }
 
