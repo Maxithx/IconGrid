@@ -3536,3 +3536,85 @@ DÆKNING NU: ~17 % af kodebasen læst i dybden (var ~13 %), 100 % mønster-scann
 VERIFIKATION: `dotnet build` 0 fejl/0 advarsler efter hvert trin; deployet til `C:\IconGrid` — SHA256 matcher (`2C974695…`); rygende test `IconGrid.exe --startup-launch` kørt ~14 s uden crash; ingen processer efterladt. Ikke committet/pushet endnu.
 
 
+## Dyb review runde 4 (2026-12-04) — spil-evidens, GPU-governor og MainViewModel
+
+COMMIT FØRST: runde 2+3 blev committet og pushet som `cae20cc` ("fix: harden background loops, GPU-limit recovery and Afterburner writes", 13 filer, +263/−85) → `d0700d8..cae20cc`.
+
+GENNEMGÅET I DYBDEN (ingen fejl fundet — verifikation):
+- **`HardwareMonitorAgent.TryUpdateForegroundGameTarget`** (350 linjer, hele målretnings-flowet): config-first autoritet, sticky-target, challenger-override (`StickyChallengerOverrideDelay`), non-game probe-afvisning + cooldown, visible-window fallback, ekstern registrering. Logikken er konsistent og de tidligere fejlscenarier er eksplicit håndteret.
+- **`GameVramEvidence`**: peak pr. PID med 15-min `PeakHold`, `Prune()` fjerner både `Peaks` og `RecentBytes` → **ingen ubegrænset vækst**; "not game" kræver målte data (aldrig afvisning på manglende måling).
+- **`GameProcessClassifier`**: `HasPrimaryGraphicsEvidence` kræver ≥2 app-presenter; `IsGameEvidence` accepterer ≥2 DXGI/D3D9 **eller** ≥2 DxgKrnl → en enkelt kernel-present gør aldrig et program til et spil.
+- **`NvmlGpuLimitController.GovernClocks`**: re-seeding ved profilskift, hysterese op/ned, interval-gate, ekstern-reset-detektion (`observedMhz > ceiling + 100`), og marker-skrivning ved hver ændring. Ingen thrash eller "aldrig gendannet"-sti fundet.
+- **`MainViewModel.cs`**: 4 `PropertyChanged +=` men ingen `-=`; alle fire er objekter MainViewModel selv ejer (`_systemMonitor`, `_gpuHotspotAlertState`, `_tabsState`, `_layoutMeasurements`) → ingen lækage.
+- **`WindowLayoutEngine`/`GamingOverlayWindow`/`CleanupService`**: se runde 3.
+
+RETTET (mindre): loglinjen for "foreground override" påstod en udløbstid (`until HH:mm:ss`), men `overrideExpiresAtUtc`/`foregroundOverridePid` **læses aldrig** — der er ingen tidsbaseret udløb. Loggen siger nu at tidsstemplet er diagnostisk, med kommentar i koden.
+
+DÆKNING NU: ~20 % læst i dybden (op fra ~17 %), 100 % mønster-scannet. Tilbageværende blinde pletter: resten af `HardwareMonitorAgent` (~3.100 linjer: snapshot/GPU-power/registrering), `MainViewModel.cs` (~2.000 linjer), `SkinStudioPage` (1.340), `HardwareInfoProvider` (880).
+
+VERIFIKATION: `dotnet build` 0 fejl/0 advarsler; deployet til `C:\IconGrid` — SHA256 matcher (`75A5B63E…`). Runde 4-ændringen (1 fil: `HardwareMonitorAgent.cs`) er **ikke committet** endnu.
+
+
+## Dyb review runde 5 (2026-12-04) — GPU-power-styring + forgrunds-detektion
+
+RETTET (rigtig fejl, bruger-synlig):
+1. **Lav clock-cap kunne hænge i op til 60 s efter alt-tab tilbage til spillet.** I `UpdateGpuPowerSaving` returnerede retry-back-offen (`if (nowUtc < nextAttemptUtc) return;` — `GpuLimitRetryDelay = 60 s`) **før** den såkaldte "returning to the game must be instant"-blok, som frigiver clock-ceiling. Efter én fejlet `Apply`/`Restore` (transient NVML-fejl, manglende rettighed) sad spilleren altså med lav clock-cap i op til et minut efter at være tilbage i spillet — præcis den frame-spike kommentaren ville forhindre. Fix: frigivelsen er flyttet **over** retry-gaten (den er billig og skal altid ske først).
+
+GENNEMGÅET UDEN FEJL:
+- `UpdateGpuPowerSaving` i øvrigt: 4 s profil-hysterese (`GpuLimitProfileHysteresis`), Afterburner-ejerskab af power limit (`afterburnerOwnsPowerLimit` forhindrer at NVML og Afterburner overskriver hinanden), "stock-profil ved deaktivering", og clock-governor kører uafhængigt af power-limit.
+- `TryGetForegroundGamePid` + `TryGetWindowSize` + `IsNonRenderingProcess`: defensiv, ingen navnebaseret afvisning (kun `IgnoredForegroundProcesses` + modul-scan som optimistisk skip; ukendt = lad agenten probe).
+- `ShouldStartNativeFpsAgent`: starter kun IKKE når kandidaten er **målbart** non-game (VRAM < 250 MB og ingen app-presenter) → ukendt evidens får lov at blive probet.
+- `LogThrottled`: bounded dictionaries (256) med oprydning → ingen log-throttle-lækage.
+- `TryProcessUndervoltRequest`: læser+sletter request-filen, fejl fanges.
+
+DÆKNING NU: **~24 %** læst i dybden (20 % → 24 %), 100 % mønster-scannet. Tilbage: resten af `HardwareMonitorAgent` (~2.700 linjer: snapshot/registrering/display-resolution-handoff), `MainViewModel.cs` (~2.000), `SkinStudioPage` (1.340), `HardwareInfoProvider` (880).
+
+VERIFIKATION: `dotnet build` 0 fejl/0 advarsler; deployet til `C:\IconGrid` — SHA256 matcher (`B2D8C4AE…`); `IconGrid.exe --startup-launch` kørt 12 s uden crash; ingen processer efterladt.
+
+U-COMMITTET: `Helpers/Hardware/HardwareMonitorAgent.cs` (runde 4 log-fix + runde 5 clock-cap-fix) + `CHAT_STATE.md`.
+
+
+## Path of Building trigger gaming overlay (2026-12-04) — rodårsag + strukturel rettelse
+
+RAPPORT: Path of Building (Electron) viste gaming overlay. Trace (efter brugeren slog trace-logging til) viste:
+- `Foreground candidate detected: PID=13788 Name=Path of Building`
+- `GameEvidenceProbe[foreground] pid=13788 ... vram=348MB peak=348MB 3D=0.1-11% 3Dshare=94-99% win=2076x1257 cover=71%`
+- `[NativeFpsAgent] Target=Path of Building.exe DXGI=2 D3D9=0 DXGKRNL=4 EtwRunning=True Source=PrimaryApi FPS=29-31`
+- Den synlige-vindue-fallback afviste PoB korrekt (`dedicated VRAM peak 0MB < 250MB`), men **forgrunds-vejen** startede FPS-agenten, som så rapporterede DXGI-presenter → Game.
+
+RODÅRSAG: `GameVramEvidence.Evaluate()` behandler "application-level presents (DXGI/D3D9)" som **tilstrækkeligt bevis** for et spil. Chromium/Electron-præsenterede apps (PoB, Discord, browsere, VS Code, WebView2) præsenterer også gennem DXGI → Game. `IsLikelyGameForegroundWindow` accepterede desuden alt ≥960×540 — PoB's dekorede vindue var 2076×1257 (71% af skærmen).
+
+FORKASTET TILGANG (efter brugerfeedback): modul-baseret browser-detektor (`chrome_elf.dll`/`libcef.dll`/`WebView2Loader.dll`). Brugeren afviste filtre; pipelinen skal klasificere ud fra spillets egen præsentationsflade. Filen blev slettet igen.
+
+RETTELSE (strukturel, ingen navne/modul-lister):
+- NY `HasGamePresentationSurface(hwnd, width, height)` i `HardwareMonitorAgent`: et spil ejer en **præsentationsflade** = **rammefrit vindue** (`WS_POPUP`, ingen `WS_CAPTION`/`WS_THICKFRAME`) **eller** vindue der dækker **≥98% af skærmen** (via `MonitorFromWindow` + `GetMonitorInfo`). Anvendes i `IsLikelyGameForegroundWindow` (både forgrunds- og synligt-kandidat-vejen).
+- PoB: dekoreret vindue med 81%×87% dækning → **afvises** med loglinjen `Rejecting foreground PID because the window is not a game presentation surface (decorated window covering only 81% x 87% of the monitor)`.
+- Spil startet fra IconGrid er upåvirket (config-target/trusted launch). Eksternt opdagede spil i fullscreen/borderless (PoE windowed-fullscreen, COD, SC2, Division 2, emulatorer) opfylder reglen (rammefri eller ~100% dækning).
+- Ukendt vinduesstil blokerer ikke detektion (fejler "åbent", som de øvrige evidens-checks).
+
+RETTET SAMTIDIGT (rigtig fejl): `IsNonRenderingProcess` lukkede sit Toolhelp-**snapshot** med `Marshal.FreeHGlobal` i stedet for `CloseHandle` → **én lækket kerne-handle pr. kandidat-check (≈1/sek)**. Nu `CloseHandle` (+ P/Invoke).
+
+AFVEJNING (dokumenteret): et eksternt startet spil i et **dekoreret vindue** med <500 MB VRAM bliver ikke auto-detekteret (det er målbart identisk med en desktop-app). Startes det fra IconGrid, virker det som altid.
+
+VERIFIKATION: build 0 fejl/0 advarsler; deployet til `C:\IconGrid` — SHA256 matcher (`F38AA24B…`). **Afventer bruger-test:** start PoB → trace skal vise afvisningen ovenfor og overlay må ikke komme. Trace-logging er nu slået TIL på maskinen.
+
+
+### VERIFICERET af bruger + bevis i trace (2026-12-04, 10:00)
+
+Bruger: "det spiller super". Trace.log bekræfter reglen virker i praksis:
+
+```
+[10:00:14] Rejecting foreground PID because the window is not a game presentation surface
+           (decorated window covering only 81 % x 87 % of the monitor). Name=Path of Building Size=2076x1257
+[10:00:08] Visible window candidate PID=17356 (Path of Building) skipped: dedicated VRAM peak 386MB below the confirm floor and no application-level presents.
+[10:00:27–47] Rejecting foreground PID ... (62 % x 81 % of the monitor). Name=Code Size=1590x1165
+```
+→ Path of Building (Electron) og VS Code afvises nu strukturelt; ingen FPS-agent startes for dem, og overlayet vises ikke.
+
+OPFØLGNING:
+- **Log-throttling:** afvisningen blev skrevet hvert sekund mens et dekoreret vindue havde fokus → nu `LogThrottled` pr. PID (samme 10-sekunders throttle som de øvrige kandidat-logs), så trace.log ikke churner.
+- **Data-oprydning:** den gamle false positive `dwm.exe` er fjernet fra `%APPDATA%\IconGrid\external-games.json` (backup: `external-games.json.bak-before-dwm-cleanup`); 7 rigtige spil tilbage.
+
+Build 0/0, deployet til `C:\IconGrid`.
+
+

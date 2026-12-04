@@ -107,6 +107,28 @@ public static class HardwareMonitorAgent
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
 
+    private const int GwlStyle = -16;
+    private const int WsCaption = 0x00C00000;
+    private const int WsThickFrame = 0x00040000;
+    private const uint MonitorDefaultToNearest = 2;
+    private const double GameSurfaceCoverage = 0.98;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public uint cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
     private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
 
@@ -114,6 +136,11 @@ public static class HardwareMonitorAgent
     // non-rendering programs (Notepad, Paint, etc.) via module list.
     [DllImport("kernel32.dll")]
     private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+
+    // A Toolhelp snapshot is a kernel HANDLE and must be released with CloseHandle.
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
 
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -1052,6 +1079,23 @@ exit:
             return;
         }
 
+        // Returning to the game must be instant: drop the clock ceiling before the retry
+        // back-off and the slower power-limit hysteresis, otherwise a failed apply/restore
+        // (which sets the 60 s retry delay) leaves the low clock cap on while the player is
+        // already back in the game.
+        if (gameIsForeground && gpuLimits.IsClockLimitApplied)
+        {
+            if (gpuLimits.ReleaseClockLimit(out var releaseError))
+            {
+                lastMessage = "Clock ceiling released: the game has focus again.";
+                log?.Invoke("GPU clock governor: released the clock ceiling because the game regained focus.");
+            }
+            else
+            {
+                log?.Invoke($"GPU clock governor: could not release the clock ceiling: {releaseError}.");
+            }
+        }
+
         var nowUtc = DateTime.UtcNow;
         if (nowUtc < nextAttemptUtc)
         {
@@ -1090,22 +1134,6 @@ exit:
         }
 
         var desiredLowPower = anyGameAlive && !gameIsForeground;
-
-        // Returning to the game must be instant: drop the clock ceiling before the
-        // slower power-limit hysteresis has counted down, otherwise the player sees
-        // a low-clock frame spike for a few seconds after alt-tabbing back.
-        if (gameIsForeground && gpuLimits.IsClockLimitApplied)
-        {
-            if (gpuLimits.ReleaseClockLimit(out var releaseError))
-            {
-                lastMessage = "Clock ceiling released: the game has focus again.";
-                log?.Invoke("GPU clock governor: released the clock ceiling because the game regained focus.");
-            }
-            else
-            {
-                log?.Invoke($"GPU clock governor: could not release the clock ceiling: {releaseError}.");
-            }
-        }
 
         if (desiredLowPower == lowPowerApplied)
         {
@@ -2011,11 +2039,12 @@ exit:
         }
         finally
         {
-            // Can't use `using` on a HANDLE from CreateToolhelp32Snapshot.
-            // CloseHandle is the only way to release it.
+            // A Toolhelp snapshot is a real kernel HANDLE — it must be closed with
+            // CloseHandle. FreeHGlobal (used before) does nothing for it, so every call
+            // leaked one handle (the check runs for each foreground/visible candidate).
             if (snapshot != IntPtr.Zero && snapshot != (IntPtr)(-1))
             {
-                try { Marshal.FreeHGlobal(snapshot); } catch { }
+                try { CloseHandle(snapshot); } catch { }
             }
         }
     }
@@ -2137,7 +2166,80 @@ exit:
             return false;
         }
 
+        // A game owns a PRESENTATION SURFACE: frameless (fullscreen/borderless) or covering
+        // the whole monitor. A normal decorated desktop window — Path of Building, browsers,
+        // Discord, VS Code — presents frames through DXGI exactly like a game, but it is not
+        // a game surface and must not drive the gaming overlay. Games launched from IconGrid
+        // are unaffected: they go through the trusted config-target path.
+        if (!HasGamePresentationSurface(hwnd, width, height, out var surfaceReason))
+        {
+            GetWindowThreadProcessId(hwnd, out var surfacePid);
+            LogThrottled(
+                log,
+                (int)surfacePid,
+                isStartGate: false,
+                $"Rejecting foreground PID because the window is not a game presentation surface ({surfaceReason}). Name={processName} Size={width}x{height}");
+            return false;
+        }
+
         return true;
+    }
+
+    /// <summary>
+    /// True when the window looks like a game's presentation surface: frameless
+    /// (WS_POPUP style, used by fullscreen and borderless games) or covering (almost) the
+    /// entire monitor. Structural evidence only — no process names or module lists.
+    /// If the window style cannot be read, the answer is "unknown" and detection is not
+    /// blocked (the other evidence decides).
+    /// </summary>
+    private static bool HasGamePresentationSurface(IntPtr hwnd, int width, int height, out string reason)
+    {
+        reason = string.Empty;
+
+        try
+        {
+            var style = GetWindowLong32(hwnd, GwlStyle);
+            var hasCaption = (style & WsCaption) == WsCaption;
+            var hasThickFrame = (style & WsThickFrame) == WsThickFrame;
+            if (!hasCaption && !hasThickFrame)
+            {
+                reason = "frameless presentation surface";
+                return true;
+            }
+
+            var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (monitor != IntPtr.Zero)
+            {
+                var info = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
+                if (GetMonitorInfo(monitor, ref info))
+                {
+                    var monitorWidth = Math.Max(0, info.rcMonitor.Right - info.rcMonitor.Left);
+                    var monitorHeight = Math.Max(0, info.rcMonitor.Bottom - info.rcMonitor.Top);
+                    if (monitorWidth > 0 && monitorHeight > 0)
+                    {
+                        var coverageWidth = (double)width / monitorWidth;
+                        var coverageHeight = (double)height / monitorHeight;
+                        if (coverageWidth >= GameSurfaceCoverage && coverageHeight >= GameSurfaceCoverage)
+                        {
+                            reason = $"covers {coverageWidth:P0} x {coverageHeight:P0} of the monitor";
+                            return true;
+                        }
+
+                        reason = $"decorated window covering only {coverageWidth:P0} x {coverageHeight:P0} of the monitor";
+                        return false;
+                    }
+                }
+            }
+
+            reason = "decorated window (monitor size unknown)";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            // Unknown must not block detection.
+            reason = $"window style could not be read ({ex.Message})";
+            return true;
+        }
     }
 
 
@@ -2425,7 +2527,10 @@ exit:
             foregroundOverridePid = newForegroundPid;
             currentForegroundPidObservedAtUtc = DateTime.UtcNow;
             overrideExpiresAtUtc = DateTime.UtcNow.AddSeconds(30);
-            log?.Invoke($"Foreground override activated for PID {newForegroundPid.Value} until {overrideExpiresAtUtc.Value:HH:mm:ss}.");
+            // NOTE: foregroundOverridePid/overrideExpiresAtUtc are diagnostic only; nothing
+            // compares overrideExpiresAtUtc against the clock, so the log must not promise an
+            // expiry that never happens.
+            log?.Invoke($"Foreground override activated for PID {newForegroundPid.Value} (logged timestamp {overrideExpiresAtUtc.Value:HH:mm:ss}).");
 
             // Do NOT auto-register here: at this point the native FPS agent has
             // not yet been restarted on this PID, so there is no ETW evidence.
