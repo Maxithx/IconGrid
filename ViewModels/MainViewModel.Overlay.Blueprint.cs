@@ -116,10 +116,14 @@ namespace IconGrid.ViewModels
             return true;
         }
 
-        /// <summary>Restores the built-in classic blueprint (module order of the standard UI).</summary>
+        /// <summary>
+        /// Restores the shipped "Night Ops" classic overlay: the standard group gets the classic
+        /// modules and palette back and becomes the live bar again. Groups the user built (imported
+        /// snippets, test designs) are kept, so a reset never throws away anyone's work.
+        /// </summary>
         public void ResetGamingOverlayBlueprint()
         {
-            _gamingOverlayBlueprint = OverlayBlueprintDefaults.CreateClassic();
+            var classic = OverlayBlueprintDefaults.CreateClassic();
 
             // "Reset to classic" must restore the shipped palette as well: without this the bar
             // kept whatever colours the previous design left behind (the standard group had no
@@ -128,10 +132,50 @@ namespace IconGrid.ViewModels
             _gamingOverlaySkin.CopyFrom(classicSkin);
             OnPropertyChanged(nameof(GamingOverlaySkin));
 
-            var classicGroup = _gamingOverlayBlueprint.Groups.FirstOrDefault(candidate => candidate.IsSystem);
-            if (classicGroup != null)
+            var groups = _gamingOverlayBlueprint.Groups;
+            var systemGroup = groups.FirstOrDefault(candidate => candidate.IsSystem);
+
+            if (systemGroup == null)
             {
-                classicGroup.SkinJson = classicSkin.ToJson();
+                // No shipped group left (older or hand-edited config): take the factory document.
+                _gamingOverlayBlueprint = classic;
+                systemGroup = classic.Groups.FirstOrDefault(candidate => candidate.IsSystem);
+            }
+            else
+            {
+                var systemId = systemGroup.Id;
+
+                // Modules of every other group stay exactly as they are; only the shipped row is rebuilt.
+                var otherGroups = _gamingOverlayBlueprint.Layout
+                    .Where(block => !string.Equals(GroupOf(block, groups), systemId, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                var classicBlocks = classic.Layout;
+                foreach (var block in classicBlocks)
+                {
+                    block.Props ??= new Dictionary<string, string>();
+                    block.Props["group"] = systemId;
+                }
+
+                _gamingOverlayBlueprint.Layout = otherGroups.Concat(classicBlocks).ToList();
+
+                // The shipped group itself: classic name, horizontal row, no fixed size, classic palette.
+                systemGroup.Name = OverlayLayerGroup.DefaultName;
+                systemGroup.Orientation = OverlayLayerGroup.HorizontalOrientation;
+                systemGroup.Width = 0;
+                systemGroup.Height = 0;
+                systemGroup.SkinJson = classicSkin.ToJson();
+
+                // The document-level design (painted background stack and colours) is part of "classic".
+                _gamingOverlayBlueprint.Theme = classic.Theme;
+                _gamingOverlayBlueprint.Layers = classic.Layers;
+            }
+
+            if (systemGroup != null)
+            {
+                // The classic bar plays again, and the canvas goes back to it.
+                _gamingOverlayBlueprint.ActiveGroupId = systemGroup.Id;
+                SetSkinStudioCanvasGroup(systemGroup.Id);
             }
 
             NotifyBlueprintReplaced();
@@ -558,7 +602,12 @@ namespace IconGrid.ViewModels
             current.Layers = parsed.Layers;
             current.Name = parsed.Name;
             current.SkinId = parsed.SkinId;
-            current.ActiveGroupId = target.Id;
+
+            // An import only adds a design: it must never take over the live overlay. The bar that
+            // plays in game stays what the user activated (the classic one by default); the new
+            // group is only selected on the canvas so the imported design is visible right away.
+            // Activating it is an explicit File menu action.
+            SetSkinStudioCanvasGroup(target.Id);
             LastAiSnippetGroupName = target.Name;
             // The document's palette belongs to the group it was imported into, so the standard
             // overlay keeps its own look and switching bars swaps the whole style.

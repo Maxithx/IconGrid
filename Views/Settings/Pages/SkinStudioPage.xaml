@@ -341,10 +341,13 @@
                         <MenuItem Header="{Binding SkinStudioMenuFileText}"
                                   ItemContainerStyle="{StaticResource CanvasMenuItemStyle}">
                             <MenuItem Header="{Binding SkinStudioMenuSaveText}" Click="MenuSave_Click" />
-                                        <MenuItem Header="{Binding SkinStudioMenuSaveFileText}" Click="MenuSaveFile_Click" />
-                                        <MenuItem Header="{Binding SkinStudioMenuOpenFileText}" Click="MenuOpenFile_Click" />
+                            <MenuItem Header="{Binding SkinStudioMenuSaveFileText}" Click="MenuSaveFile_Click" />
+                            <MenuItem Header="{Binding SkinStudioMenuOpenFileText}" Click="MenuOpenFile_Click" />
                             <MenuItem Header="{Binding SkinStudioMenuNewGroupText}" Click="MenuNewGroup_Click" />
                             <Separator />
+                            <!-- Which design actually plays in game. The classic one is always one
+                                 click away, so an imported or test group can never lock the user in. -->
+                            <MenuItem Header="{Binding SkinStudioMenuActivateText}" Click="MenuActivate_Click" />
                             <MenuItem Header="{Binding SkinStudioMenuResetText}" Click="MenuReset_Click" />
                         </MenuItem>
 

@@ -148,7 +148,9 @@ namespace IconGrid.ViewModels
         public string SkinStudioFileSaveFailedFormat => _localizationState.Get(Language, "SkinStudioFileSaveFailedFormat");
         public string SkinStudioFileOpenFailedFormat => _localizationState.Get(Language, "SkinStudioFileOpenFailedFormat");
         public string SkinStudioMenuNewGroupText => _localizationState.Get(Language, "SkinStudioMenuNewGroup");
+        public string SkinStudioMenuActivateText => _localizationState.Get(Language, "SkinStudioMenuActivate");
         public string SkinStudioMenuResetText => _localizationState.Get(Language, "SkinStudioMenuReset");
+        public string SkinStudioActiveGroupStatusFormat => _localizationState.Get(Language, "SkinStudioActiveGroupStatus");
         public string SkinStudioMenuUndoText => _localizationState.Get(Language, "SkinStudioMenuUndo");
         public string SkinStudioMenuLockText => _localizationState.Get(Language, "SkinStudioMenuLock");
         public string SkinStudioMenuDeleteText => _localizationState.Get(Language, "SkinStudioMenuDelete");
@@ -618,7 +620,9 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(SkinStudioFileSaveFailedFormat));
             OnPropertyChanged(nameof(SkinStudioFileOpenFailedFormat));
             OnPropertyChanged(nameof(SkinStudioMenuNewGroupText));
+            OnPropertyChanged(nameof(SkinStudioMenuActivateText));
             OnPropertyChanged(nameof(SkinStudioMenuResetText));
+            OnPropertyChanged(nameof(SkinStudioActiveGroupStatusFormat));
             OnPropertyChanged(nameof(SkinStudioMenuUndoText));
             OnPropertyChanged(nameof(SkinStudioMenuLockText));
             OnPropertyChanged(nameof(SkinStudioMenuDeleteText));

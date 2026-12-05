@@ -75,6 +75,22 @@ namespace IconGrid.Views
             ViewModel?.ResetGamingOverlayBlueprint();
         }
 
+        /// <summary>
+        /// Makes the group selected on the canvas the bar that plays in game. Imported designs and
+        /// test groups are opt-in: until this is used, the classic overlay keeps running.
+        /// </summary>
+        private void MenuActivate_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm?.GamingOverlayCanvasGroupId is not { Length: > 0 } groupId)
+            {
+                return;
+            }
+
+            vm.SetGamingOverlayActiveGroup(groupId);
+            ShowCanvasStatus(string.Format(vm.SkinStudioActiveGroupStatusFormat, vm.GamingOverlayActiveGroupName));
+        }
+
         private void MenuUndo_Click(object sender, RoutedEventArgs e)
         {
             ViewModel?.UndoGamingOverlayLayout();

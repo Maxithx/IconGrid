@@ -5114,3 +5114,46 @@ Build 0/0 · `-- skin` 6/6 OK · deployet `2DA91743…` · app + agent kører ·
 ## Checkpoint committet + pushet (2026-12-04)
 
 Runde 28-52c er committet som **b0ddcd8** (`1aed538..b0ddcd8 main -> main`), 17 filer / +2030 -179: Skin Studio-grupper, palette pr. gruppe, snippet import/eksport, editor-overlay, vaerktoejsrail, ens knap/dropdown/slider/scrollbar-stil og divider-resizeren. `.local-state/` er gitignored (blev ikke committet), og en tom stray `Program.cs` i roden blev slettet forinden.
+
+## Runde 53: import stjæler ikke længere live-overlayet + Fil-menu med aktivering/reset (2026-12-04)
+
+**Brugerens problem:** testgruppen **Wraeclast Gold** var blevet *den faktiske* gaming overlay i stedet for det klassiske. Årsag fundet i `TryApplyGamingOverlayAiSnippet`: `current.ActiveGroupId = target.Id;` — hver AI-import gjorde den importerede gruppe til live-bar.
+
+### Ændringer
+1. **Import aktiverer ikke længere** (`MainViewModel.Overlay.Blueprint.cs`): linjen er erstattet af `SetSkinStudioCanvasGroup(target.Id)` + kommentar. Import tilføjer kun en gruppe og viser den på **canvas**, mens live-overlayet beholder det brugeren har aktiveret (klassisk som standard).
+2. **Ny Fil-menu-post:** `SkinStudioMenuActivate` — "Aktivér valgte gruppe som overlay" (`MenuActivate_Click` → `SetGamingOverlayActiveGroup(GamingOverlayCanvasGroupId)` + status i canvas-linjen via ny `SkinStudioActiveGroupStatusFormat` = "Live-overlay: {0}"). Der er separator før de to poster, så "hvad spiller i spil" er tydeligt adskilt fra fil-handlinger.
+3. **"Nulstil til classic" → "Nulstil til Night Ops (classic)"** og selve reset er omskrevet: den gendanner den **systemgruppe** (`IsSystem`) med klassiske moduler (pinnet til gruppens id), klassisk navn (Standard Gaming Overlay), vandret orientering, ingen fast bredde/højde, `Night Ops`-palette i både global skin og gruppens `SkinJson`, dokumentets `Theme`/`Layers` fra `CreateClassic()`, og sætter **`ActiveGroupId` = systemgruppen** + canvas tilbage til den. Brugerens egne grupper (import/test) **bevares** — reset sletter ikke arbejde længere; kun hvis der slet ingen systemgruppe findes, tages hele fabriksdokumentet.
+
+### Ny harness-mode: `help-smoke -- overlay` (3 checks)
+Laver backup af den rigtige `config.json` (`%APPDATA%\IconGrid`, via `ConfigManager.ConfigPath`) og gendanner den i `finally`, fordi VM'en autosaver.
+```
+OK: import adds a group without taking over the live overlay (live=58126acf…, canvas=Harness Test Gold, groups 2 -> 3)
+OK: activating a group makes it the live overlay (Harness Test Gold)
+OK: reset restores the Night Ops classic as the live overlay (live=Standard Gaming Overlay, palette=Night Ops, modules=11, imported group kept=True)
+```
+
+**Bemærk:** brugerens config har stadig den gamle tilstand (Wraeclast Gold aktiv) — ét klik på **Fil → Nulstil til Night Ops (classic)** retter det uden at slette gruppen.
+
+Build 0/0 · deployet `140CF1C5…` · app + agent kører · 0 exceptions · `-- skin` 6/6 · `-- snippet` PASS.
+
+**Lært:** `OverlayLayerGroup.IsVertical` er read-only (afledt af `Orientation`) — sæt `Orientation = OverlayLayerGroup.HorizontalOrientation`. Harness-filerne har ingen `using System.IO`, så `File`/`Path` skal kvalificeres.
+
+
+### Runde 53b: den kørende config blev repareret (2026-12-05)
+
+**Symptom:** Gaming overlay-siden (og live-baren) viste stadig gold-testdesignet. Årsag i `%APPDATA%\IconGrid\config.json`:
+- `GamingOverlayBlueprintJson.ActiveGroupId = 58126acf…` (Wraeclast Gold, ikke-system)
+- `GamingOverlaySkinName = "Wraeclast Gold"` (den **globale** palette var også blevet gold)
+
+Siden "Sådan ser overleet ud" renderer `GamingOverlayLiveBlocks` (aktiv gruppe) + `GamingOverlaySkin` (global palette), derfor gold-baren med de importerede moduler. Det er korrekt adfærd — dataene var forkerte.
+
+**Reparation:** backup ``.local-state/config-before-nightops-restore.json`` (24.928 bytes), derefter ny harness-mode `-- reset-classic` (samme kode som Fil → Nulstil til Night Ops (classic), men **uden** config-restore, så den gemmer):
+```
+before : live=Wraeclast Gold, palette=Wraeclast Gold, groups=2
+after  : live=Standard Gaming Overlay, palette=Night Ops, groups=2, activeId=main
+PASS
+```
+Config efter: `SkinName = Night Ops`, `ActiveGroupId = main`, standardgruppen = 11 klassiske moduler (FPS-skillestregen tilføjes ved load → 12), Wraeclast-gruppen (12 moduler) bevaret. App startet igen: 2 processer, **0 exceptions**.
+
+Harness-modes nu: `-- skin` (6), `-- snippet`, `-- overlay` (3), `-- reset-classic` (engangsreparation).
+
