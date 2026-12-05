@@ -1,4 +1,4 @@
-using IconGrid.Helpers.Hardware;
+﻿using IconGrid.Helpers.Hardware;
 using IconGrid.Helpers.Settings;
 using IconGrid.Helpers.Skin;
 using IconGrid.Models;
@@ -133,6 +133,39 @@ namespace IconGrid.ViewModels
             _fpsTarget = state.FpsTarget ?? new FpsTargetConfig();
             _layoutState.ApplyConfig(config);
             NotifyConfigApplied();
+
+            // Every group owns a palette. Groups saved before per-group skins existed adopt the
+            // palette that was loaded from config, so switching bars can never carry the look of
+            // another bar over.
+            foreach (var overlayGroup in _gamingOverlayBlueprint.Groups)
+            {
+                if (string.IsNullOrWhiteSpace(overlayGroup.SkinJson))
+                {
+                    // The shipped group always starts from the shipped palette: it must never
+                    // inherit the colours of a design that was imported earlier.
+                    overlayGroup.SkinJson = overlayGroup.IsSystem
+                        ? GamingOverlaySkin.CreateDefault().ToJson()
+                        : _gamingOverlaySkin.ToJson();
+                }
+            }
+
+            // Older blueprints left the group property empty on the shipped modules, which only
+            // works as long as the system group stays first in the list. Pin it explicitly.
+            var systemGroupForBlocks = _gamingOverlayBlueprint.Groups.FirstOrDefault(candidate => candidate.IsSystem);
+            if (systemGroupForBlocks != null)
+            {
+                foreach (var blueprintBlock in _gamingOverlayBlueprint.Layout)
+                {
+                    blueprintBlock.Props ??= new System.Collections.Generic.Dictionary<string, string>();
+                    if (string.IsNullOrWhiteSpace(blueprintBlock.GroupId))
+                    {
+                        blueprintBlock.Props["group"] = systemGroupForBlocks.Id;
+                    }
+                }
+            }
+
+            // Restore the palette of whichever bar is active (a group may carry its own skin).
+            ApplyActiveGroupSkin();
         }
 
         private void ApplyDefaultSettingsState()

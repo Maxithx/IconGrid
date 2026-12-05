@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.Windows;
 using IconGrid.Helpers.Skin;
@@ -782,6 +782,13 @@ namespace IconGrid.Views
         {
             var selectedBlock = (sender as ListBox)?.SelectedItem as OverlayBlock;
 
+            // Keep the overlay editor in sync: jumping to the selected module makes the code tab
+            // behave like an editor tied to the layer list.
+            if (selectedBlock != null)
+            {
+                HighlightAiSnippetFor(selectedBlock);
+            }
+
             UpdateLayerToolbarState(selectedBlock);
 
             // Each group is its own bar: the canvas follows the selected group (or layer's group).
@@ -1335,6 +1342,316 @@ namespace IconGrid.Views
                     }
                 }),
                 System.Windows.Threading.DispatcherPriority.Background);
+        }
+        // ---------- Whole-overlay (AI) snippet ----------
+
+        /// <summary>
+        /// Fills the editor with the current skin as one JSON document, ready to copy into an AI.
+        /// </summary>
+        private void AiSnippetLoad_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            AiSnippetBox.Text = vm.BuildGamingOverlayAiSnippet();
+            AiSnippetStatusText.Text = string.Empty;
+        }
+
+        /// <summary>Copies the editor text (loading it first when empty) to the clipboard.</summary>
+        private void AiSnippetCopy_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(AiSnippetBox.Text))
+            {
+                AiSnippetBox.Text = vm.BuildGamingOverlayAiSnippet();
+            }
+
+            try
+            {
+                System.Windows.Clipboard.SetText(AiSnippetBox.Text);
+                AiSnippetStatusText.Text = vm.SkinStudioAiSnippetCopiedText;
+            }
+            catch (Exception ex)
+            {
+                AiSnippetStatusText.Text = vm.SkinStudioAiSnippetCopyFailedText + " " + ex.Message;
+            }
+        }
+
+        /// <summary>
+        /// Applies the editor text to every layer at once. On success the layer panel is
+        /// re-read from the new blueprint; on failure the validation message is shown instead.
+        /// </summary>
+        private void AiSnippetApply_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            var confirm = System.Windows.MessageBox.Show(
+                vm.SkinStudioAiSnippetConfirmMessageText,
+                vm.SkinStudioAiSnippetConfirmTitleText,
+                System.Windows.MessageBoxButton.YesNo,
+                System.Windows.MessageBoxImage.Question);
+
+            if (confirm != System.Windows.MessageBoxResult.Yes)
+            {
+                AiSnippetStatusText.Text = string.Empty;
+                return;
+            }
+
+            if (!vm.TryApplyGamingOverlayAiSnippet(AiSnippetBox.Text, out var error))
+            {
+                AiSnippetStatusText.Text = error;
+                return;
+            }
+
+            AiSnippetStatusText.Text = string.IsNullOrWhiteSpace(vm.LastAiSnippetGroupName)
+                ? vm.SkinStudioAiSnippetAppliedText
+                : string.Format(vm.SkinStudioAiSnippetAppliedGroupFormat, vm.LastAiSnippetGroupName);
+            LayersList.SelectedItem = null;
+            Dispatcher.BeginInvoke(
+                new Action(() =>
+                {
+                    if (LayersList != null && LayersList.Items.Count > 0 && LayersList.SelectedItem == null)
+                    {
+                        LayersList.SelectedIndex = 0;
+                    }
+                }),
+                System.Windows.Threading.DispatcherPriority.Background);
+        }
+        // ---------- Overlay as a file (Skin Studio File menu) ----------
+
+        /// <summary>Writes the current overlay to a portable .icongrid.json document.</summary>
+        private void MenuSaveFile_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            var name = vm.GamingOverlayBlueprint?.Name;
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = vm.SkinStudioMenuSaveFileText,
+                FileName = string.IsNullOrWhiteSpace(name) ? "overlay" : name,
+                DefaultExt = ".icongrid.json",
+                Filter = $"{vm.SkinStudioFileFilterNameText} (*.icongrid.json)|*.icongrid.json|JSON (*.json)|*.json"
+            };
+
+            if (dialog.ShowDialog() != true)
+            {
+                return;
+            }
+
+            try
+            {
+                System.IO.File.WriteAllText(dialog.FileName, vm.BuildGamingOverlayFileDocument());
+                ShowAiStatus(string.Format(vm.SkinStudioFileSavedFormat, dialog.FileName));
+            }
+            catch (Exception ex)
+            {
+                ShowAiStatus(string.Format(vm.SkinStudioFileSaveFailedFormat, ex.Message));
+            }
+        }
+
+        /// <summary>
+        /// Reads an .icongrid.json document and applies it through the import path, so a file and
+        /// an AI answer behave identically (new group, undo snapshot, standard overlay untouched).
+        /// </summary>
+        private void MenuOpenFile_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = vm.SkinStudioMenuOpenFileText,
+                DefaultExt = ".icongrid.json",
+                Filter = $"{vm.SkinStudioFileFilterNameText} (*.icongrid.json)|*.icongrid.json|JSON (*.json)|*.json|All files (*.*)|*.*"
+            };
+
+            if (dialog.ShowDialog() != true)
+            {
+                return;
+            }
+
+            string document;
+            try
+            {
+                document = System.IO.File.ReadAllText(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                ShowAiStatus(string.Format(vm.SkinStudioFileOpenFailedFormat, ex.Message));
+                return;
+            }
+
+            if (!vm.TryApplyGamingOverlayAiSnippet(document, out var error))
+            {
+                ShowAiStatus(error);
+                return;
+            }
+
+            ShowAiStatus(string.Format(vm.SkinStudioAiSnippetAppliedGroupFormat, vm.LastAiSnippetGroupName));
+        }
+
+        /// <summary>
+        /// Shows import/save feedback in the AI section and opens that section so the message is
+        /// actually visible (the menu lives at the top, the status line further down the panel).
+        /// </summary>
+        private void ShowAiStatus(string message)
+        {
+            AiSnippetSection.IsExpanded = true;
+            AiSnippetStatusText.Text = message;
+        }
+
+        /// <summary>
+        /// Writes the snippet to a temporary .json file and opens it with the default editor, so
+        /// the code can be worked on in a real editor when the panel is too small.
+        /// </summary>
+        private void AiSnippetOpenInEditor_Click(object sender, RoutedEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(AiSnippetBox.Text))
+            {
+                AiSnippetBox.Text = vm.BuildGamingOverlayAiSnippet();
+            }
+
+            try
+            {
+                var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "IconGrid");
+                System.IO.Directory.CreateDirectory(folder);
+                var path = System.IO.Path.Combine(folder, "overlay-snippet.json");
+                System.IO.File.WriteAllText(path, AiSnippetBox.Text);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path)
+                {
+                    UseShellExecute = true
+                });
+                AiSnippetStatusText.Text = string.Format(vm.SkinStudioFileSavedFormat, path);
+            }
+            catch (Exception ex)
+            {
+                AiSnippetStatusText.Text = string.Format(vm.SkinStudioFileSaveFailedFormat, ex.Message);
+            }
+        }
+
+        /// <summary>
+        /// Selects the JSON of one module in the overlay editor and scrolls it into view, so the
+        /// editor follows the layer list. Nothing happens while the editor is empty - the user's
+        /// own pasted document must never be replaced by this.
+        /// </summary>
+        private void HighlightAiSnippetFor(OverlayBlock block)
+        {
+            if (AiSnippetBox == null || string.IsNullOrWhiteSpace(AiSnippetBox.Text))
+            {
+                return;
+            }
+
+            var text = AiSnippetBox.Text;
+            var needles = new System.Collections.Generic.List<string>();
+
+            if (!string.IsNullOrWhiteSpace(block.DataKey))
+            {
+                needles.Add($""""data"": ""{block.DataKey}"""");
+            }
+
+            if (!string.IsNullOrWhiteSpace(block.Id))
+            {
+                needles.Add($""""id"": ""{block.Id}"""");
+            }
+
+            if (!string.IsNullOrWhiteSpace(block.Label))
+            {
+                needles.Add($""""label"": ""{block.Label}"""");
+            }
+
+            needles.Add($""""Block"": ""{block.Block}"""");
+
+            foreach (var needle in needles)
+            {
+                var index = text.IndexOf(needle, StringComparison.Ordinal);
+                if (index < 0)
+                {
+                    continue;
+                }
+
+                var lineStart = text.LastIndexOf('\n', Math.Max(0, index - 1)) + 1;
+                var lineEnd = text.IndexOf('\n', index);
+                if (lineEnd < 0)
+                {
+                    lineEnd = text.Length;
+                }
+
+                var lineNumber = 1;
+                for (var i = 0; i < lineStart; i++)
+                {
+                    if (text[i] == '\n')
+                    {
+                        lineNumber++;
+                    }
+                }
+
+                AiSnippetBox.Select(lineStart, Math.Max(1, lineEnd - lineStart));
+                AiSnippetBox.ScrollToLine(lineNumber);
+                return;
+            }
+        }
+
+        /// <summary>
+        /// Drags the floating overlay editor taller or shorter. It overlays the panels, so the
+        /// layer list keeps its full height (it is covered, not squeezed).
+        /// </summary>
+        private void EditorGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            vm.SkinStudioEditorHeight -= e.VerticalChange;
+        }
+
+        /// <summary>
+        /// Drags the divider between Lag and Egenskaber. The two rows share the sidebar by weight,
+        /// so the drag is stored as a fraction of their combined height and the panels keep the
+        /// split when the window is resized.
+        /// </summary>
+        private void LayersSplitterGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+        {
+            var vm = ViewModel;
+            if (vm == null)
+            {
+                return;
+            }
+
+            var total = LayersPanelRow.ActualHeight + PropertiesPanelRow.ActualHeight;
+            if (total <= 1)
+            {
+                return;
+            }
+
+            var layers = LayersPanelRow.ActualHeight + e.VerticalChange;
+            vm.SkinStudioLayersSplit = layers / total;
         }
     }
 }

@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Windows;
 using IconGrid.Helpers.Hardware;
 using IconGrid.Helpers.Launcher;
 using IconGrid.Helpers.Skin;
@@ -399,6 +400,114 @@ namespace IconGrid.ViewModels
                 },
                 _ => true
             };
+        }
+
+        // ---------- Right sidebar: which panels are visible (the tool rail toggles) ----------
+
+        private bool _skinStudioShowLayers = true;
+        private bool _skinStudioShowProperties = true;
+        private bool _skinStudioShowEditor = true;
+
+        /// <summary>Layer list panel in the Skin Studio sidebar.</summary>
+        public bool SkinStudioShowLayers
+        {
+            get => _skinStudioShowLayers;
+            set => SetSkinStudioPanelVisibility(ref _skinStudioShowLayers, value, nameof(SkinStudioShowLayers));
+        }
+
+        /// <summary>Properties / bar size panel in the Skin Studio sidebar.</summary>
+        public bool SkinStudioShowProperties
+        {
+            get => _skinStudioShowProperties;
+            set => SetSkinStudioPanelVisibility(ref _skinStudioShowProperties, value, nameof(SkinStudioShowProperties));
+        }
+
+        /// <summary>Overlay editor panel in the Skin Studio sidebar.</summary>
+        public bool SkinStudioShowEditor
+        {
+            get => _skinStudioShowEditor;
+            set => SetSkinStudioPanelVisibility(ref _skinStudioShowEditor, value, nameof(SkinStudioShowEditor));
+        }
+
+        private double _skinStudioEditorHeight = 320;
+
+        /// <summary>
+        /// Height of the floating overlay editor. Dragging its grip changes this; the editor covers
+        /// the panels below instead of shrinking them.
+        /// </summary>
+        public double SkinStudioEditorHeight
+        {
+            get => _skinStudioEditorHeight;
+            set
+            {
+                var clamped = Math.Max(160, Math.Min(1400, value));
+                if (Math.Abs(_skinStudioEditorHeight - clamped) < 0.5)
+                {
+                    return;
+                }
+
+                _skinStudioEditorHeight = clamped;
+                OnPropertyChanged();
+            }
+        }
+
+        /// <summary>The layers/properties divider only makes sense while both panels are shown.</summary>
+        public bool SkinStudioLayersSplitterVisible => _skinStudioShowLayers && _skinStudioShowProperties;
+
+        private double _skinStudioLayersSplit = 1.2 / 2.2;
+
+        /// <summary>
+        /// Share of the sidebar taken by the layer list (0.15–0.85). Dragging the divider between
+        /// the layer list and the properties panel sets this, so the split follows the user's drag.
+        /// </summary>
+        public double SkinStudioLayersSplit
+        {
+            get => _skinStudioLayersSplit;
+            set
+            {
+                var clamped = Math.Clamp(value, 0.15, 0.85);
+
+                if (Math.Abs(_skinStudioLayersSplit - clamped) < 0.001)
+                {
+                    return;
+                }
+
+                _skinStudioLayersSplit = clamped;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(SkinStudioLayersRowHeight));
+                OnPropertyChanged(nameof(SkinStudioPropertiesRowHeight));
+            }
+        }
+
+        /// <summary>Height of the layer list row, weighted by <see cref="SkinStudioLayersSplit"/>.</summary>
+        public GridLength SkinStudioLayersRowHeight =>
+            _skinStudioShowLayers
+                ? new GridLength(_skinStudioLayersSplit, GridUnitType.Star)
+                : new GridLength(0);
+
+        /// <summary>Height of the properties row, the complement of the layer list's weight.</summary>
+        public GridLength SkinStudioPropertiesRowHeight =>
+            _skinStudioShowProperties
+                ? new GridLength(1 - _skinStudioLayersSplit, GridUnitType.Star)
+                : new GridLength(0);
+
+        /// <summary>The properties/editor divider needs a panel on each side.</summary>
+        public bool SkinStudioEditorSplitterVisible =>
+            _skinStudioShowEditor && (_skinStudioShowLayers || _skinStudioShowProperties);
+
+        private void SetSkinStudioPanelVisibility(ref bool field, bool value, string propertyName)
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            OnPropertyChanged(propertyName);
+            OnPropertyChanged(nameof(SkinStudioLayersSplitterVisible));
+            OnPropertyChanged(nameof(SkinStudioEditorSplitterVisible));
+            OnPropertyChanged(nameof(SkinStudioLayersRowHeight));
+            OnPropertyChanged(nameof(SkinStudioPropertiesRowHeight));
         }
     }
 }

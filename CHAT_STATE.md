@@ -1,4 +1,4 @@
-# IconGrid — Short-term Memory
+﻿# IconGrid — Short-term Memory
 
 > **Full session history:** `.local-state/session-history.md` (gitignored, searchable via `search_notes`)
 
@@ -4446,4 +4446,667 @@ Verifikation: smoke-testen printer nu `IMAGE 1: 777x235 px` / `IMAGE 2: 773x92 p
 Deployet `8AAC5EF0…` = frisk rebuild; app + agent kører, 0 exceptions.
 
 Layoutet er uændret: `MaxWidth=520` + `Stretch=Uniform`, så de nye (lidt bredere) billeder skaleres til ~520×157 og ~520×62 px med `BitmapScalingMode=HighQuality`.
+
+
+## Session-afslutning (runde 20-27) — status og næste skridt
+
+**Alt committet og pushet:** `HEAD == origin/main == 1aed538`, working tree clean. Deployet build i `C:\IconGrid` = `8AAC5EF054D4` (matcher frisk rebuild). Launcher + elevated monitor-agent kører.
+
+### Hvad sessionen leverede
+- **Bug hunt på `MainViewModel.cs`**: 4 rigtige fejl rettet (`AllowMultiMonitorDrag` write-only, hardcodet `StartupLaunchMode`, overlay-højde-fallback 44→20, `IconScale` uden øvre grænse) + systemisk hardening (NaN/range-normalisering ved config-choke-pointet) + perf (`CurrentItemCount`). Ny rutine: alle 103 settings-props persisteres, alle 89 config-props anvendes.
+- **Multi-monitor gjort brugbar**: UI-toggle, positions-validering ved opstart og ved `DisplaySettingsChanged`.
+- **Hjælpe-siden** bygget om til hero-kort-akkordeon (ét pr. sidebar-side) med nye sektioner (flere skærme, Windows 11-tema, oprydning, Skin Studio, Om) og launcher-screenshots.
+- **Launcher-hjørner** ens i foldet tilstand (+ mørk-tema-skillestreg virker nu).
+- **Ny test-infrastruktur**: `.local-state/help-smoke` verificerer runtime-resources, tekstkontrast og at embeddede billeder dekoder. Fejlede faktisk 3 gange undervejs og fangede 2 reelle fejl (resource-crash, sort-på-mørk).
+
+### Næste kandidater (i prioriteret rækkefølge)
+1. **Bug hunt `Models/GamingOverlaySkin.cs` (1.269 linjer)** — parsing/serialisering/clamping; samme fejlklasse som `GetDouble`-fundet.
+2. **Flicker-fri overlay**: faste bredder på FPS/FT/GPU-clock-værdier i `GamingOverlayBar.xaml` (må IKKE gøre vinduet bredere — se hard rule ~linje 4185).
+3. **Oprydning**: døde `Help*`-properties på `MainViewModel` (liste i runde 24) + `FixedContentWidth` (ubrugt).
+4. **`NvmlGpuLimitController` (1.221)** resten: power/temp/fan-stier + restore-markør.
+5. **`GamingOverlayPage.xaml.cs` (1.223)** / **`SkinStudioPage.xaml.cs` (1.340)** — aldrig dybdegennemgået.
+6. Overvej et lille xUnit-projekt til de rene logikdele (parsing/clamping/klassificering).
+
+**Husk ved næste session:** læs denne fil + `.local-state/regex-commands-cheatsheet.md` (CRLF-filer, embedded-billeder kræver `-t:Rebuild`, WPF resource-scope, smoke-harness-kommandoer).
+
+
+
+## KENDT STATUS: Skin Studio er IKKE færdig og ikke grundigt testet (2026-12-04)
+
+> Vigtigt for alle kommende sessioner: **Skin Studio er work in progress.** Den er ikke færdigudviklet og ikke testet grundigt igennem. Antag derfor ikke at funktionerne virker efter hensigten, og brug den ikke som reference for "sådan er IconGrid".
+
+**Berørte filer:** `Views/Settings/Pages/SkinStudioPage.xaml` (861) + `.xaml.cs` (1.340), `Models/GamingOverlaySkin.cs` (1.269), `MainViewModel.Overlay.Layers.cs` (397), `.Groups.cs` (340), `.SkinStudio.cs` (404), `.Blueprint.cs` (336), `Models/OverlaySkinBlueprint.cs`.
+
+**Konsekvens for hjælpe-siden:** kortet `HelpTopicSkinStudioBody` (dansk + engelsk) lover i dag:
+- baggrund på bar og popup, tekstfarve, FPS/accentfarve, CPU/GPU-bar-farver, skrifttyper og hjørneradius
+- at hver ændring slår igennem i live-forhåndsvisningen **og gemmes automatisk**
+- presets, **lag og grupper** samt **hjælpelinjer**
+
+Teksten skal **gennemgås og afstemmes med den faktiske funktionalitet**, når Skin Studio er færdigt — ellers lover hjælpen mere end appen kan holde. Indtil da: verificér hver påstand manuelt før den bruges i dokumentation eller markedsføring.
+
+**Når Skin Studio tages op (anbefalet rækkefølge):**
+1. Bug hunt på `Models/GamingOverlaySkin.cs`: parsing/serialisering, clamp af fontSize/cornerRadius/opacity, culture-sikker tal-parsing (samme fejlklasse som `GetDouble`-fundet).
+2. Verificér at skin-JSON rund-turer uden tab (`ToJson` → `FromJson`), at blueprint-lag/grupper gemmes og gendannes, og at overlayet ikke crasher på tom/ugyldig skin eller en slettet preset.
+3. Gennemgå `SkinStudioPage.xaml.cs` (1.340 linjer) for lækkede event-abonnementer, uafsluttede drag-handlers og gem-stier.
+4. Test manuelt: skift hver farve/skrifttype/radius, genstart appen, og bekræft at overlayet ser identisk ud.
+5. Først derefter: opdater hjælpe-kortets tekst, så den matcher virkeligheden.
+
+Dette **hæver prioriteten** af punkterne 1 og 5 i listen ovenfor.
+
+## Runde 28: "hele overlayet som én snippet" (AI-workflow) + 2 fejl i blueprint-import (2026-12-04)
+
+**Ideen (fra brugeren):** kunne man give en AI *hele* det standard gaming overlay (alle lag) som én snippet, få et nyt design tilbage og indsætte det i ét hug? Ja — blueprintet er allerede en komplet JSON-definition, så det er bygget som eksport/import af hele blueprintet.
+
+### Nyt
+- **`BuildGamingOverlayAiSnippet()`** (`MainViewModel.Overlay.Blueprint.cs`): blueprint-JSON med et `_aiInstructions`-felt øverst (kort redigeringsguide: hvad `Layout`/`Chrome`/`Groups`/`Theme` er, hvilke props der findes, og at block-typer/id'er skal bevares). Ukendte nøgler ignoreres af deserializeren, så teksten kan rund-ture uændret.
+- **`TryApplyGamingOverlayAiSnippet(json, out error)`**: parser, validerer (tom `Layout` afvises), lægger undo-snapshot og anvender. Fejlbeskeder er lokaliserede (`SkinStudioAiSnippetEmpty` / `InvalidFormat` / `NoModules`).
+- **UI i Skin Studio**: ny `Expander` "Hele overlayet som én snippet" nederst i egenskabspanelet med editor (Consolas), knapper **Indlæs nuværende / Kopiér / Anvend** og statuslinje. 11 nye lokaliseringsnøgler i da+en (paritet: 0 uparrede).
+- Workflow: Kopiér → paste til AI ("her er mit overlay, lav et koldt blåligt tema") → paste svaret i editoren → Anvend → evt. fortryd.
+
+### To fejl rettet oveni (fundet i koden undervejs)
+1. **`ApplyGamingOverlayBlueprintJson` opdaterede kun 3 properties** → efter et import ville lag-panelet, gruppelisten og de pinned chrome-knapper vise det *gamle* skin. Ny `NotifyBlueprintReplaced()` rejser alle afhængige properties (samme sæt som undo-stien) og bruges nu af undo, import og reset.
+2. **Import lagde intet undo-snapshot** → et dårligt (AI-genereret) dokument kunne ikke fortrydes. `PushUndoSnapshot()` kaldes nu før erstatning, så `UndoGamingOverlayLayout` virker som for alle andre layout-ændringer.
+
+Build 0 fejl/0 advarsler; deployet; app + agent kører, 0 exceptions.
+
+### Nyt ønske fra brugeren: importer et billede som lag i Skin Studio
+Giver mening for brugere der designer i PhotoShop/Figma. **Vigtig fund:** `OverlayLayer` dokumenterer typerne `solid, gradient, camo, pattern, image, scanlines` og har `Source`, MEN **intet renderer `Layers` i dag** — de findes kun som data i blueprintet (`OverlayBlueprintDefaults` opretter dem), og `OverlaySkinTheme.CamoImage` er også ubrugt (kun deklareret). Det er en del af det ufærdige Skin Studio.
+Derfor er "billede som lag" ikke en lille UI-opgave, men kræver:
+1. En renderer der bygger en brush-stack (DrawingGroup) af `Blueprint.Layers` og lægger den under bjælken i `GamingOverlayBar.xaml`.
+2. Asset-lager: kopiér det importerede billede til `%APPDATA%\IconGrid\Skins\<skinId>\` og gem en relativ `Source` (så skin-JSON'en forbliver flytbar og AI-venlig).
+3. En fil-vælger + "Import image as layer"-knap der opretter `OverlayLayer { Type = "image", Source = ... }` og sætter opacity/blend.
+4. Ryd op i `CamoImage` (enten brug den eller fjern den), så der ikke er to konkurrerende billed-felter.
+Anbefaling: tag renderer + asset-lager først, ellers vil et importeret billede ikke vise noget i overlayet.
+
+
+## Runde 29: AI-snippet v2 (skin + reference) + import-migrationer (2026-12-04)
+
+**Brugerens pointe:** hvis en AI skal kunne designe overlayet, skal den også se den kode der faktisk bruges af det standard overlay og alle dets lag. Ja — snippet'en er derfor udvidet fra "kun blueprint" til **tre dele + guide**:
+
+```json
+{
+  "_aiInstructions": "...kort redigeringsguide...",
+  "_standardOverlay": { ...det shippede classic-blueprint som reference... },
+  "Skin":  { ...GamingOverlaySkin: Bar/Popup/Text/Accent/Cpu/Gpu colours, FontFamily, CornerRadius, Opacity, PatternKind... },
+  "Blueprint": { Layout, Chrome, Groups, Theme, Layers }
+}
+```
+
+- Import accepterer **både** det nye format og et gammelt/håndskrevet fladt blueprint (`root["Blueprint"] ?? root`), og anvender `Skin` hvis den findes (`GamingOverlaySkin.FromJson` + `ApplyGamingOverlaySkin(skin, save:false)`), så AI'en kan ændre både layout og palet i ét svar.
+- `_aiInstructions` beskriver nu alle fire dele inkl. lag-typerne (`solid, gradient, camo, pattern, image, scanlines`).
+
+### Rigtig fejl fundet af testen: import sprang blueprint-migrationer over
+`OverlaySkinBlueprint.FromJson()` kører tre migrationer — `EnsureChrome` (settings/luk-knapper), `EnsureGroups` (lagmappe) og `EnsureFrameTimeFpsDivider` — men **både** `ApplyGamingOverlayBlueprintJson` og den nye AI-import brugte rå `JsonConvert.DeserializeObject`, så et importeret dokument kunne ende **uden settings/luk-knapper og uden grupper**. Begge stier bruger nu `FromJson` (med en `JObject.Parse` først, så en syntaksfejl stadig rapporteres i stedet for stiltiende at falde tilbage til standard).
+Verificeret i `.local-state/ai-snippet-smoke`: `12 modules, 3 chrome items, 1 groups, 1 paint layers` + `Skin` + legacy-format + `PASS`.
+
+### Design-svar: billede-lag der må gå ud over bjælkens højde/bredde
+Brugeren vil kunne bruge et stort, dekoreret baggrundsbillede (fx Path of Exile-stil) og lægge overlay-data ovenpå. Det giver mening, men kræver et **bleed-koncept**, fordi vinduet i dag er præcis bjælkens størrelse (hard rule: flytte-rammen = vinduet):
+1. `OverlayLayer` får `BleedLeft/Top/Right/Bottom` (px, DIP) — hvor meget billedet må stikke ud.
+2. Vinduets størrelse = bjælke + max bleed pr. side; bjælken placeres offset inde i vinduet.
+3. Flytte-rammen forbliver = vinduet (så det stadig matcher det brugeren ser), og `ApplyPositionPreset`/`Clamp` regner stadig i vindueskoordinater — ingen ændring i de regler.
+4. Rendereren (som stadig mangler, se runde 28) tegner lag-stakken i vindueskoordinater og klipper ikke til bjælken.
+5. AI-guiden skal nævne `Bleed*`, så en AI kan lave "baggrund + data over" i ét dokument.
+Rækkefølge: **renderer → bleed-model → fil-import (asset-lager) → AI-guide opdateres**. Indtil rendereren findes, vil et billede-lag ikke vise noget.
+
+
+## Runde 30: AI-import skriver nu i sin EGEN gruppe (standard-overlayet er beskyttet) (2026-12-04)
+
+**Problem (brugerens test):** et full-snippet kunne ikke "sættes ind på" standard-overlayet — standard-gruppen er beskyttet (`IsSystem`, medlemmer kan ikke flyttes/slettes), og importen skrev direkte i `Blueprint.Layout`, dvs. ind i den beskyttede gruppe.
+
+**Brugerens forslag (implementeret):** opret automatisk en ny gruppe og læg snippet'ens lag der, så det medfølgende overlay forbliver urørt.
+
+### Ny import-adfærd i `TryApplyGamingOverlayAiSnippet`
+1. `PushUndoSnapshot()` (uændret — import kan fortrydes).
+2. **Standard-gruppen beholder sine moduler** (`Groups[0].Id`-modulerne kopieres uændret over).
+3. Der oprettes/findes en **mål-gruppe**:
+   - navn = dokumentets `Name` (fx "IconGrid Classic"), ellers `SkinStudioAiSnippetGroupFallbackName` ("Importeret overlay").
+   - **idempotent:** findes der allerede en ikke-system-gruppe med samme navn, genbruges den → gentagne imports af samme dokument giver ikke gruppe-pile-op.
+   - ny gruppe får `Y = max(Y) + 70`, så den ikke lander oven på standard-baren.
+4. Alle importerede moduler får `Props["group"] = target.Id` (det er sådan `GroupOf()` finder gruppen).
+5. `Theme`, `Layers`, `Name`, `SkinId` overtages fra dokumentet; **`Chrome` (settings/luk) forbliver den nuværende**, da den er global og pinnet.
+6. `ActiveGroupId = target.Id` → det er den nye bar det in-game overlay tegner.
+7. `Skin`-delen anvendes som før, og `NotifyBlueprintReplaced()` gemmer + opdaterer lag-panel/grupper/canvas.
+8. `LastAiSnippetGroupName` sættes, og statuslinjen viser `SkinStudioAiSnippetAppliedGroupFormat` ("Importeret til gruppen 'X'. Standard-overlayet er urørt.", da+en).
+
+### Begrænsning i v1 (bevidst)
+Dokumentets **egne** gruppe-struktur (flere barer) flettes ind i én mål-gruppe. Multi-bar-designs fra en AI kræver, at vi også remapper `Groups[]` + deres `X/Y/Width/Height/Orientation` — det er næste skridt, hvis det bliver nødvendigt.
+
+Build 0 fejl/0 advarsler; deployet (`5E4A589C…` = frisk build); app + agent kører, 0 exceptions. 13 nye lokaliseringsnøgler i alt for AI-snippet-funktionen (0 uparrede).
+
+
+## Runde 31: AI-import RETTET — erstatter aktiv gruppe i stedet for at kopiere (2026-12-04)
+
+**Brugerens test af runde 30:** (a) "indlæsning af hele snippet virker ikke", (b) **alt i standard-overlayet vises dobbelt** efter den nye gruppe blev oprettet.
+
+### Årsager
+1. **Dubletterne:** runde 30 kopierede standard-modulerne (de blev beholdt) OG tilføjede dokumentets moduler i en ny gruppe. Da canvas'et tegner **alle** grupper som barer, så alt dobbelt. Oveni havde brugerens config nu 2 grupper / 52 moduler.
+2. **"Virker ikke":** runde 30's import satte blueprint-felterne **før** `Skin` blev parset. Fejlede skin-parsingen, returnerede metoden `false` efter delvis mutation — hverken gemt eller notificeret. Det ligner "der skete ingenting".
+
+### Ny, korrekt adfærd (`TryApplyGamingOverlayAiSnippet`)
+- **`Skin` parses FØRST** (før nogen mutation) → en ødelagt skin-del giver fejl uden at røre blueprintet.
+- Importen skriver i **den gruppe der er aktiv** (`ActiveGroup ?? Groups[0]`): modulerne i den gruppe **erstattes** af dokumentets moduler. Ingen ny gruppe, ingen kopier, ingen dubletter.
+- Standard-gruppens beskyttelse gælder **sletning/flytning** af moduler — ikke omstyling — så det medfølgende overlay kan redesignes på plads.
+- `Theme`, `Layers`, `Name`, `SkinId` overtages; `Chrome` (settings/luk) bevares (global/pinnet); `ActiveGroupId` sættes til mål-gruppen.
+- Undo-snapshot pushes før mutation ✔.
+
+### Datareparation af brugerens `config.json` (med backup)
+Backup: `.local-state/config-backup-aiimport.json`.
+- Fjernede den auto-oprettede gruppe "IconGrid Classic" + alle moduler der pegede på den (52 → 27).
+- Dedupe: layoutet var præcis to identiske 13-bloksekvenser → beholdt den første halvdel (27 → **13 moduler**: `stat, clock, divider, ping, divider, gauge, divider, gauge, stat, divider, stat, divider, stat`).
+- `ActiveGroupId` pegede på den slettede gruppe → sat til systemgruppens id (`main`).
+Verificeret efter genstart: **1 gruppe, 13 moduler, aktiv=main**, 0 exceptions.
+
+
+## Runde 32: AI-import laver EGEN gruppe igen + paletten er global (2026-12-04)
+
+**Brugerens krav:** standard-overlayet må ikke overskrives — importen skal lave en ny gruppe.
+
+### Endelig adfærd i `TryApplyGamingOverlayAiSnippet`
+1. `Skin` parses først (validering; fejl → ingen mutation).
+2. `PushUndoSnapshot()`.
+3. **Mål-gruppe** = eksisterende **ikke-system**-gruppe med samme navn som dokumentets `Name`, ellers oprettes en ny — placeret **under alle eksisterende barer** (`Y = max(Y + Height) + 90`), så den ikke overlapper.
+4. Moduler der allerede ligger i mål-gruppen **erstattes**; **alle andre grupper (inkl. standard) beholder deres moduler uændret**.
+5. `Theme`, `Layers`, `Name`, `SkinId` overtages; `Chrome` bevares; `ActiveGroupId` = mål-gruppen (så det er den bar der spilles in-game).
+6. **`Skin` (farvepaletten) anvendes IKKE.** `GamingOverlaySkin` er global og maler *alle* grupper — at anvende dokumentets `Skin` ændrede derfor også standard-barens farver, hvilket brugeren oplevede som "standard-overlayet bliver overskrevet". `_aiInstructions` er opdateret, så AI'en ved at importen lægger blueprintet som en NY gruppe og at paletten er delt.
+
+### Datareparation (igen)
+Brugerens standard-gruppe var blevet overskrevet af runde 31-importen (12 moduler fra AI-dokumentet). Gendannet fra backup:
+- `.local-state/config-backup-aiimport.json` (før gruppe-eksperimentet) → 27 `main`-moduler = 2×13 + 1 ekstra; tog de første 13.
+- Resultat: **1 gruppe, 13 moduler** (`stat, clock, divider, ping, divider, gauge, divider, gauge, stat, divider, stat, divider, stat`), `ActiveGroupId = main`.
+- Brugerens skin "Wraeclast Gold" (bar `#0E0B08`, text `#EAD7AE`, accent `#F7D37C`, Palatino) er **bevaret** — den blev ikke rørt af reparationen.
+- Ekstra backup før reparation: `.local-state/config-before-restore.json`.
+
+### Konsekvens man skal kende (vigtig for "PoE-skins")
+Fordi `GamingOverlaySkin` er global, kan to grupper **ikke** have hver sin farvepalet endnu. Et AI-design ændrer derfor kun modul-opbygning/props — ikke farver. Skal man kunne lave helt uafhængige skins pr. gruppe (fx Path of Exile-baggrund + guld-palette ved siden af standard), kræver det at paletten flyttes ned på gruppe-niveau (eller pr. blueprint-gruppe): `OverlayLayerGroup` får sin egen skin-reference, og `GamingOverlayBar` vælger brush-sæt ud fra aktiv gruppe. Det er den næste større opgave hvis ønsket er rigtige "skins".
+
+Build 0 fejl/0 advarsler; deployet; app + agent kører, 0 exceptions.
+
+
+## Runde 33: autosave-formidling, bekræftelse og overlay som FIL (2026-12-04)
+
+**Brugerens forvirring:** de indsatte et AI-dokument, og ændringerne blev gemt "uden at de trykkede Gem overlay". Forklaring: **Skin Studio gemmer hver ændring automatisk**; `Fil → Gem overlay` er kun en "skriv igen nu"-knap (`SaveSkinStudioOverlay` → `SaveSettingsToConfig`), ikke det eneste gem-trin. Det var ikke formidlet i UI'et.
+
+### Ændringer
+1. **Knap omdøbt:** `SkinStudioAiSnippetApply` hedder nu **"Anvend som ny gruppe" / "Apply as new group"** — så intent er tydeligt.
+2. **Hint opdateret:** forklarer at Anvend skriver med det samme, at Skin Studio gemmer automatisk, og at standard-overlayet ikke røres.
+3. **Bekræftelsesdialog før import:** `SkinStudioAiSnippetConfirmTitle/Message` ("Designet lægges i sin egen nye gruppe og gemmes med det samme … Fortsæt?") — et import kan ikke længere ske ved et uheld.
+4. **Statuslinje:** siger nu "Importeret **og gemt automatisk** i gruppen 'X'. Standard-overlayet er urørt."
+5. **Nyt: overlay som fil** (brugerens ønske — "som i andre programmer"):
+   - **Fil → Gem overlay som fil...** (`MenuSaveFile_Click`, `SaveFileDialog`, filter `*.icongrid.json`)
+   - **Fil → Åbn overlay-fil...** (`MenuOpenFile_Click`, `OpenFileDialog`)
+   - `MainViewModel.BuildGamingOverlayFileDocument()` skriver `{ Format: "IconGridOverlaySkin", Version: 1, Skin, Blueprint }` — samme dokumentform som AI-snippet'en, så **samme import-sti** bruges (ny gruppe, undo-snapshot, standard urørt, bekræftelse).
+   - Feedback vises i AI-sektionen, som automatisk foldes ud (`ShowAiStatus`), så man ser hvad der skete.
+   - 6 nye lokaliseringsnøgler i da+en.
+
+### Datareparation (igen)
+Standard-gruppen indeholdt PoE-dokumentets moduler (`SkinId = icongrid_poe_gold_v2`). Løst ved at dele dem:
+- **Standard Gaming Overlay** (`main`, IsSystem) → **13** standard-moduler (gendannet fra `.local-state/config-backup-aiimport.json`).
+- **Wraeclast Gold** (ny gruppe, `Y = 90`) → **11** moduler fra brugerens PoE-design; sat som `ActiveGroupId`.
+- Paletten er stadig brugerens "Wraeclast Gold" (global, urørt).
+- Undervejs blev standard-gruppen utilsigtet serialiseret tom (PowerShell `$null`-filter) og derefter genskabt eksplicit med korrekt id/navn/IsSystem.
+- Backups: `.local-state/config-before-split.json`, `.local-state/config-before-restore.json`, `.local-state/config-backup-aiimport.json`.
+- Verificeret efter genstart: 2 grupper, 24 moduler, aktiv = Wraeclast Gold, 0 exceptions.
+
+### Stadig åbent (næste skridt)
+Paletten (`GamingOverlaySkin`) er **global**, så begge grupper deler farver. For rigtige "skins" pr. bar (fx PoE-guld ved siden af standard) skal skin flyttes ned på gruppe-niveau: `OverlayLayerGroup` får skin-reference, `GamingOverlayBar` vælger brush-sæt efter aktiv gruppe, og fil/AI-dokumentet får `Skin` pr. gruppe.
+
+
+## Runde 34: BUG — "Reset til classic gaming overlay" tømte lag-panelet (2026-12-04)
+
+**Brugerens fund:** `Fil → Nulstil til classic` gjorde at **alle grupper forsvandt**.
+
+**Årsag:** `OverlayBlueprintDefaults.CreateClassic()` (og `CreateMw4()`) satte `Chrome` og `Layers` men **aldrig `Groups`** — så blueprintet havde 0 grupper. `ResetGamingOverlayBlueprint()` tildeler feltet direkte (`_gamingOverlayBlueprint = OverlayBlueprintDefaults.CreateClassic()`), og dermed blev `EnsureGroups`-migrationen (som ellers kører i `FromJson`) sprunget over. Resultat: tom `Groups` → lag-panelet viste ingenting, og canvas'et havde ingen bar.
+
+**Fix (`Helpers/Skin/OverlayBlueprintDefaults.cs`):** begge fabrikker initialiserer nu deres egen gruppe:
+```csharp
+Groups = new List<OverlayLayerGroup>
+{
+    new OverlayLayerGroup
+    {
+        Id = "main",
+        Name = OverlayLayerGroup.DefaultName,   // "Standard Gaming Overlay"
+        IsSystem = true
+    }
+},
+```
+Verificeret via `.local-state/ai-snippet-smoke -- dump`: klassisk blueprint = **1 gruppe, 11 moduler** (tidligere 0 grupper).
+
+**Datareparation af brugerens config** (backup `.local-state/config-before-classic-reset2.json`):
+- `GamingOverlaySkinJson` + `GamingOverlaySkinName` → shipped default (`GamingOverlaySkin.CreateDefault()`, navn "Night Ops", bar `#202020`, text `#FFFFFF`, accent `#7CFF6B`, Segoe UI).
+- `GamingOverlayBlueprintJson` → `OverlayBlueprintDefaults.CreateClassic()` (`icongrid_classic_v1`, 11 moduler, gruppe "Standard Gaming Overlay").
+- Wraeclast Gold-testdataene er dermed helt væk; alle PoE-farver/props er erstattet af standard.
+Verificeret efter genstart: skin "Night Ops", 1 gruppe, 11 moduler, 0 exceptions.
+
+**Lærepenge:** enhver kode der erstatter `_gamingOverlayBlueprint` direkte (reset, undo, import) **skal** enten gå gennem `Groups`-setteren eller bruge et blueprint der allerede har sin gruppe. Fabrikkerne er nu selv-forsynende, så det gælder alle tre stier.
+
+
+## Runde 35: palette pr. gruppe — AI-designet får nu sine farver (2026-12-04)
+
+**Brugerens observation:** Wraeclast Gold-dokumentet blev importeret (gruppen + 12 moduler kom ind, statuslinjen bekræftede), men **designet tog ikke effekt** — baren lignede standard. Årsag: `GamingOverlaySkin` var **global**, og importen anvendte (med vilje) ikke dokumentets `Skin` for ikke at overskrive standard-overlayet.
+
+### Løsning: hver gruppe har sin egen palette
+- **`OverlayLayerGroup.SkinJson`** (ny, `Models/OverlaySkinBlueprint.cs`): gruppens palette som serialiseret `GamingOverlaySkin`. Tom = brug den delte palette.
+- **`MainViewModel.ApplyActiveGroupSkin()`**: anvender den aktive gruppes palette (kaldes ved **gruppeskift**, **efter import** og **ved startup**). Har gruppen ingen palette endnu, "adopterer" den den nuværende, så man aldrig ser en anden bars farver.
+- **`ApplyGamingOverlaySkin(skin, save)`**: skriver paletten til **den aktive gruppe** (`activeGroup.SkinJson`), så finjusteringer i Skin Studio huskes pr. bar.
+- **Import**: dokumentets `Skin` gemmes på **mål-gruppen** (`target.SkinJson`) og anvendes straks — standard-overlayet beholder sin egen palette.
+- **Startup-adoption** (`ApplyConfig`): alle grupper uden `SkinJson` får den palette der blev loadet fra config, så skift mellem barer aldrig smitter af.
+
+### Dataseed af brugerens config (backup `config-before-group-skin.json`)
+- "Wraeclast Gold"-gruppen fik sin palette indsat (bar `#0E0B08`, text `#EAD7AE`, accent `#F7D37C`, Palatino) og er `ActiveGroupId`.
+- Global/standard skin er fortsat den klassiske (`Night Ops`, bar `#202020`).
+- Verificeret efter genstart: global skin = Night Ops; Wraeclast-gruppe = egen gold-palette; **0 exceptions**.
+
+**Effekt:** den aktive bar får sit eget look, og når man skifter gruppe i lag-panelet skifter hele stilen med. In-game tegnes kun den aktive gruppes bar, så to designs kan leve side om side.
+
+
+## Runde 36: standard-gruppen kan ikke længere tømmes af et import (2026-12-04)
+
+**Brugerens krav:** standard gaming overlay må **på ingen måde** røres af et import.
+**Fund i data:** standard-gruppen havde **0 moduler** — alle 12 lå i "Wraeclast Gold" med guld-props. Årsag: importen kørte på den build (runde 31) hvor importen erstattede den **aktive** gruppe, og standard-gruppen var aktiv → dens moduler blev fjernet.
+
+### Kode-guard (`TryApplyGamingOverlayAiSnippet`)
+Modulbeholdningen bygges nu med en eksplicit regel:
+```csharp
+var systemGroup = groups.FirstOrDefault(candidate => candidate.IsSystem);
+var systemGroupId = systemGroup?.Id ?? string.Empty;
+...
+var belongsToSystem = systemGroupId.Length > 0 &&
+                      string.Equals(blockGroup, systemGroupId, StringComparison.OrdinalIgnoreCase);
+var belongsToTarget = string.Equals(blockGroup, target.Id, StringComparison.OrdinalIgnoreCase);
+
+if (belongsToSystem || !belongsToTarget)
+{
+    kept.Add(block);
+}
+```
+- Systemgruppens moduler beholdes **altid**, uanset hvad deres `group`-prop siger.
+- Kun mål-gruppens moduler erstattes.
+- Mål-gruppen er altid en **ikke-system**-gruppe (eksisterende med samme navn, ellers ny) — et import kan derfor aldrig skrive i standarden.
+- Systemgruppen findes via `IsSystem`, ikke via indeks 0 (robust over for omrokering).
+
+### Datareparation (backup `config-before-standard-restore2.json`)
+- **Standard Gaming Overlay**: 11 moduler gendannet fra `OverlayBlueprintDefaults.CreateClassic()` (FPS-skillestregen tilføjes ved load → 12), `Props.group = main`, ingen farve-props, palette = klassisk (`Night Ops`, `#202020`).
+- **Wraeclast Gold**: 12 moduler (uændrede, med guld-props), palette = `Wraeclast Gold` (`#0E0B08`, accent `#F7D37C`), `ActiveGroupId` = gruppen.
+- Verificeret efter genstart: 2 grupper, 11+12 moduler, hver sin palette, 0 exceptions.
+
+**Resultat:** standard-overlayet er urørt og låst for import; AI-designet lever i sin egen gruppe med sin egen palette, og man skifter mellem dem i lag-panelet.
+
+
+## Runde 37: "classic visning" blev guld — global palette smittede af (2026-12-04)
+
+**Brugerens observation:** classic-overlayet viste Wraeclast Gold i stedet for det klassiske look.
+
+**Fund i data:** `GamingOverlaySkinJson` (den **globale** palette) var blevet gemt som "Wraeclast Gold", og der var kun standard-gruppen tilbage **uden egen palette** → den arvede den globale (guld) → hele baren blev guld.
+
+Hvordan det kunne ske: når en gruppes palette anvendes, kopieres den ind i det **ene** skin-objekt (`_gamingOverlaySkin`), som også persisteres som den globale `GamingOverlaySkinJson`. Fjerner man derefter designgruppen (fx via "Nulstil til classic"), står den globale tilbage som guld, og standard-gruppen (uden egen palette) arver den.
+
+### Fixes
+1. **"Nulstil til classic" nulstiller nu også paletten**: `ResetGamingOverlayBlueprint()` anvender `GamingOverlaySkin.CreateDefault()`, sætter systemgruppens `SkinJson` til samme og notificerer `GamingOverlaySkin`. Før blev kun blueprintet nulstillet.
+2. **Systemgruppen arver aldrig en fremmed palette**: i `ApplyConfig`s adoptions-loop får en gruppe uden `SkinJson` sin palette fra `_gamingOverlaySkin` — **undtagen** systemgruppen, der altid starter fra `GamingOverlaySkin.CreateDefault()`. Standardens look kan altså ikke overtages af et tidligere import.
+3. **Datareparation** (backup `config-before-palette-reset.json`): global skin = `Night Ops` (bar `#202020`), systemgruppens `SkinJson` = `Night Ops`, modulerne fik eksplicit `Props.group = main` (de havde ingen, og faldt tilbage til indeks 0 — skrøbeligt hvis grupper omrokeres).
+Verificeret efter genstart: global skin `Night Ops`, 1 gruppe (11 moduler, aktiv), 0 exceptions.
+
+**Model at huske:** der er ét skin-objekt til rendering; den **aktive** gruppes palette kopieres ind i det. Derfor skal enhver gruppe have sin egen `SkinJson`, og systemgruppen skal altid have den shippede.
+
+
+## Runde 38: palette pr. bar på canvas — standard forbliver classic (2026-12-04)
+
+**Brugerens krav:** når Wraeclast-dokumentet indlæses, må det **ikke** overskrive standard-overlayet; classic-standarden skal ses ved siden af den nye gruppe med dens eget look.
+
+**Årsag til at begge barer blev guld:** canvas'ets `GamingOverlayBar` fik `DataContext = MainViewModel` (ItemsControl'ens DataContext) og bandt derfor alle farver fra det **ene** globale skin-objekt. Når en gruppe blev aktiv/importeret, blev dens palette kopieret ind i det objekt — og så var *alle* barer (og den gamle standard-visning) guld.
+
+### Løsning
+- **Ny `ViewModels/OverlayBarPreviewContext.cs`**: en lille DataContext-proxy der eksponerer `GamingOverlaySkin` = **gruppens egen palette** og videresender de øvrige VM-værdier baren bruger (labels, scale, hotspot-alarm, settings/close-blokke, SystemMonitor m.fl.).
+- **`OverlayCanvasBar`** får `PreviewContext` (kræver nu VM + skin i ctor).
+- **`MainViewModel.ResolveGroupSkin(group)`**: gruppens `SkinJson` parses til et `GamingOverlaySkin`, cachet pr. (gruppe-id + JSON) så canvas-getteren ikke deserialiserer ved hver binding.
+- **`GamingOverlayCanvasBars`** giver hver bar sin egen kontekst.
+- **`SkinStudioPage.xaml`**: canvas-barens `DataContext` er nu `{Binding DataContext.PreviewContext, ElementName=ItemRoot}` i stedet for ItemsControl'ens DataContext.
+
+**Effekt:** standard-baren tegnes med den klassiske palette og Wraeclast-gruppen med sin egen — samtidig, på samme canvas. Den *live* bar bruger fortsat den aktive gruppes palette (via `ApplyActiveGroupSkin`).
+
+### Rettelser oveni (fra runde 36-37, bekræftet)
+- Import kan ikke fjerne systemgruppens moduler (guard med `IsSystem`-opslag).
+- "Nulstil til classic" nulstiller også paletten.
+- Systemgruppe uden `SkinJson` får altid den shippede palette ved load.
+- `ActiveGroupId` pegede på en slettet gruppe → sat til `main` igen (ellers var der ingen aktiv bar).
+
+Verificeret: 1 gruppe (Standard, palette `Night Ops`), aktiv = main, app + agent kører, 0 exceptions, deployet `760682CD…`.
+
+
+## Runde 39: crash i Skin Studio (TwoWay-binding til read-only proxy) (2026-12-04)
+
+**Fejl (brugerens test):**
+```
+System.InvalidOperationException: A TwoWay or OneWayToSource binding cannot work on the
+read-only property 'GamingOverlayUiScale' of type 'OverlayBarPreviewContext'.
+```
+`GamingOverlayBar.xaml` linje 1121 har `Value="{Binding GamingOverlayUiScale, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"` (skala-slideren). Da canvas-barens DataContext nu er `OverlayBarPreviewContext`, ramte TwoWay-bindingen en **read-only** proxy-property → dispatcher-fatal.
+
+**Fix (`ViewModels/OverlayBarPreviewContext.cs`):** `GamingOverlayUiScale` er nu en **typed read/write** property der videresender både get og set til ViewModel'en (så slideren stadig virker og rammer samme værdi som den live bar). Kontrolleret: det er den **eneste** `Mode=TwoWay`/`OneWayToSource`-binding i `GamingOverlayBar.xaml`.
+
+**Ny regressionstest:** `.local-state/help-smoke` har fået en `skin`-mode:
+```
+cd .local-state\help-smoke
+dotnet build -c Debug -v quiet
+dotnet run -c Debug --no-build -- skin     ->  "OK: Skin Studio rendered without exceptions"
+```
+Den instantierer `MainViewModel` + `SkinStudioPage` i et rigtigt Window, viser det og kører Measure/Arrange/UpdateLayout — dvs. præcis den vej hvor binding- undtagelser blev fatale i appen. Kør den efter enhver ændring i Skin Studio-bindinger.
+
+Build 0/0, deployet `57D4AA28…`, app + agent kører, 0 exceptions.
+
+
+## Runde 40: BEKRÆFTET — fuld snippet import til egen gruppe uden at røre standarden (2026-12-04)
+
+Brugeren har testet: **"nu virker det med at importere en hel fuld snippet til en ny gruppe, uden at den rør ved vores standard gaming overlay classic"** ✔
+
+Verificeret i data bagefter:
+| Gruppe | Moduler | Palette | Aktiv |
+|---|---|---|---|
+| Standard Gaming Overlay (`main`, IsSystem) | 12 | `Night Ops` (classic) | nej |
+| Wraeclast Gold (`963e1a96…`) | 12 | `Wraeclast Gold` | **ja** |
+
+I alt 24 moduler — altså 12 + 12 uden overlap, og standard-modulerne har deres oprindelige props.
+
+**Ekstra robusthed (denne runde):** ældre blueprints efterlod `group` **tom** på de shippede moduler, hvilket kun virker så længe systemgruppen ligger først i listen. `ApplyConfig` sætter nu eksplicit `Props["group"] = <systemgruppe-id>` på moduler uden gruppe, så en omrokering af grupper ikke kan gøre standard-baren tom.
+
+**Verifikation:** build 0/0, `help-smoke -- skin` → `OK: Skin Studio rendered without exceptions`, deployet, app + agent kører, 0 exceptions.
+
+### Status på Skin Studio-arbejdet (runde 28-40)
+- AI-snippet (Skin + Blueprint + standard-reference + guide), import til **egen gruppe**, bekræftelsesdialog, "Anvend som ny gruppe"
+- Fil → **Gem overlay som fil… / Åbn overlay-fil…** (`.icongrid.json`)
+- Autosave-formidling (Fil → Gem overlay = flush)
+- **Palette pr. gruppe** + **pr. bar på canvas** (`OverlayBarPreviewContext`)
+- Standard-gruppen: moduler kan ikke fjernes af import, arver ikke fremmed palette, `Reset til classic` nulstiller både moduler og palette
+- To smoke-harnesses: `help-smoke` (help + skin-render) og `ai-snippet-smoke` (JSON-rundtur + defaults-dump)
+
+
+## Runde 41: "Indlæs nuværende" eksporterer nu den MARKEREDE gruppe (2026-12-04)
+
+**Brugerens fejl:** med "Wraeclast Gold" markeret i lag-listen indlæste **Indlæs nuværende** koden fra `Night Ops` (classic) i stedet for den valgte gruppes design.
+
+**Årsag:** `BuildGamingOverlayAiSnippet()` eksporterede **hele** blueprintet med den **aktive** gruppes palette (`_gamingOverlaySkin`). Markering i lag-panelet sætter `CanvasGroup`, ikke `ActiveGroupId` — så paletten var den forkerte, og hele blueprintet blev dumpet i stedet for den valgte bar.
+
+**Rettelse (`MainViewModel.Overlay.Blueprint.cs`):**
+```csharp
+var group = CanvasGroup ?? ActiveGroup ?? (groups.Count > 0 ? groups[0] : null);
+var skin  = group != null ? ResolveGroupSkin(group) : _gamingOverlaySkin;
+```
+- `Skin` = **den markerede gruppes** palette (`SkinJson`, via `ResolveGroupSkin`).
+- `Blueprint` = samme blueprint med `Layout` = kun den gruppes moduler, `Groups` = kun den gruppe, `Name` = gruppens navn, `ActiveGroupId` = gruppens id. `Theme`/`Layers`/`Chrome` beholdes som reference.
+- `_aiInstructions` præciseret: "Blueprint is the bar you are editing (one layer group)".
+- Knaptekst ændret: **"Indlæs nuværende kode" / "Load current code"** (var "Indlæs nuværende").
+
+**Effekt:** markerer du Wraeclast Gold og trykker Indlæs nuværende kode → får du Wraeclast-gruppens moduler + guld-palette. Import af samme dokument rammer samme gruppe (navnematch), så man kan iterere på ét design uden at røre de andre barer.
+
+Build 0/0 · `help-smoke -- skin` → `OK: Skin Studio rendered without exceptions` · deployet `755F2807…` · app + agent kører, 0 exceptions.
+
+
+## Runde 42: eksport-rækkefølge + headless verifikation af "Indlæs nuværende kode" (2026-12-04)
+
+**Brugerens anden fejl:** med Wraeclast Gold markeret viste editoren stadig `"SkinId": "icongrid_classic_v1"`.
+
+**Årsag:** dokumentet startede med `_standardOverlay` (den shippede classic-reference). Editoren åbner i toppen, så det **første** man så var classic — uanset at `Skin`/`Blueprint` længere nede indeholdt den valgte gruppe. Forvirrende og let at fejlfortolke.
+
+**Rettelse:** dokumentets rækkefølge er nu **`_aiInstructions` → `Skin` → `Blueprint` → `_standardOverlay`**. Designet man arbejder på står først; referencen ligger sidst.
+
+**Headless verifikation (ny `snippet`-mode i `help-smoke`):**
+```
+cd .local-state\help-smoke
+dotnet build -c Debug -v quiet
+dotnet run -c Debug --no-build -- snippet
+```
+Output (kørt mod den rigtige config):
+```
+selected group : Wraeclast Gold
+document order : _aiInstructions, Skin, Blueprint, _standardOverlay
+Skin.Name      : Wraeclast Gold
+Skin.BarColor  : #0E0B08
+Blueprint.Name : Wraeclast Gold
+Layout count   : 12
+Groups count   : 1
+PASS
+```
+Testen fejler hvis `Skin.Name` ikke matcher den valgte gruppe, hvis rækkefølgen er forkert, eller hvis `Groups` ikke er præcis 1.
+
+**Bemærk:** harness'en bruger `SetSkinStudioCanvasGroup(groupId)` + `BuildGamingOverlayAiSnippet()` — præcis de kald UI'et laver — så eksporten er verificeret uden klik.
+
+Build 0/0 · `-- skin` → OK · `-- snippet` → PASS · deployet `81E4BB8E…` · app + agent kører, 0 exceptions.
+
+
+## Runde 43: snippet-panelet som mini-editor + fri sidebar-bredde (2026-12-04)
+
+**Brugerens ønske:** (a) gøre "Hele overlayet som en snippet"-området til en slags mini-kodeeditor, (b) kunne trække højre sidebar (lag + kode) meget bredere, og (c) kunne gøre selve kodefeltet større.
+
+**Status før:** der fandtes allerede en `GridSplitter` mellem canvas og højre panel, men kolonnen var låst til `MaxWidth="720"`, og kodefeltet var fast `Height="180"`.
+
+### Implementeret
+1. **Sidebar-bredde:** `MaxWidth` 720 → **1400** (splitteren kan nu trækkes næsten frit; `MinWidth=280` bevares).
+2. **Kodefelt:** `Height` 180 → **280** px (monospace, scrollbars i begge retninger).
+3. **Ny knap "Åbn i editor"** (`AiSnippetOpenInEditor_Click`): skriver snippetten til `%TEMP%\IconGrid\overlay-snippet.json` og åbner den i **standard-editoren** (ShellExecute). Det giver en rigtig editor uden nye afhængigheder; statuslinjen viser stien.
+4. 4 nye lokaliseringsnøgler (da+en), 0 uparrede.
+
+### Ikke implementeret (kræver beslutning)
+- **Syntax highlighting + linjenumre + JSON-fejlmarkering** kræver et kode-editor-kontrol (fx **AvalonEdit** via NuGet) — en ny tredjepartsafhængighed. Kun værd at tage hvis Skin Studio bliver et større værktøj.
+- **Uden afhængigheder** kan man stadig få meget: live "JSON OK"/fejl-med-linjenummer, "Formater JSON"-knap, linjeantal, "Indsæt fra fil…", samt et **flydende/udvidet editor-vindue** (samme TextBox i et separat Window).
+
+**Verifikation:** build 0/0 · `help-smoke -- skin` → OK · `-- snippet` → PASS · deployet `0310E2E5…` · app + agent kører, 0 exceptions.
+
+
+## Runde 44: snippet-panelet er nu en rigtig editor (højde-træk + lag-highlight) (2026-12-04)
+
+**Brugerens ønske:** (a) kodefeltet skal kunne trækkes i højden (der er plads under lag-panelet), (b) panelet skal være vores egen editor i stedet for at sende til VS Code, (c) klik på et lag skal **highlighte** den tilsvarende kode, (d) ny titel "(Editor)".
+
+### Layout-ændring (det vigtige)
+Højre panel er en `Grid` med rækker. Før: lag-liste `*` + egenskaber i en ScrollViewer med `MaxHeight="430"` i en `Auto`-række → editoren sad **inde i** den scrollende stak og kunne ikke vokse.
+Nu: `Auto, Auto, Auto, 2* (lag-liste), * (egenskaber), Auto (GridSplitter), * (editor)` — og `MaxHeight="430"` er fjernet.
+AI-editoren er flyttet **ud af** ScrollViewer'en ned i sin egen række (ny `<Expander x:Name="AiSnippetSection" Grid.Row="6" IsExpanded="True">`), så:
+- man kan trække i splitteren over editoren og gøre den høj som panelet tillader,
+- editoren fylder resten (`TextBox` har `MinHeight="120"` + `VerticalAlignment="Stretch"` i stedet for fast `Height`),
+- egenskabs-panelet og editoren deler højden.
+
+### Nye funktioner
+1. **Klik på et lag → koden highlights**: `LayersList_SelectionChanged` kalder `HighlightAiSnippetFor(block)`, som søger efter modulet i JSON'en (`"data"`, `"id"`, `"label"`, ellers `"Block"`), markerer den linje og scroller den ind i syne. Rører **intet** hvis editoren er tom (så en indsat AI-tekst aldrig overskrives).
+2. Titel: **"Hele overlayet som én snippet (Editor)"** / "Whole overlay as one snippet (editor)".
+3. "Åbn i editor" er bevaret som ekstra mulighed (skriver til `%TEMP%\IconGrid\overlay-snippet.json`).
+
+**Verifikation:** build 0/0 · `help-smoke -- skin` → OK (hele den nye panel-struktur renderer) · `-- snippet` → PASS · deployet `48E11DEC…` · app + agent kører, 0 exceptions.
+
+### Mulige næste skridt i editoren (billige → dyre)
+| Funktion | Værdi | Afhængighed |
+|---|---|---|
+| "Formater JSON"-knap | Høj | ingen (`JObject.Parse().ToString(Indented)`) |
+| Live status: "12 moduler · gyldig JSON" + fejl m. linjenummer | Høj | ingen |
+| Ctrl+S / Ctrl+Enter = Anvend | Høj | ingen |
+| Linjenumre i en gutter | Middel | ingen (synkroniseret `TextBlock`) |
+| Søg i koden (Ctrl+F) | Middel | ingen |
+| Syntaksfarver (JSON) | Høj | **AvalonEdit** (NuGet) |
+
+
+## Runde 45: lagenes plads i eksporten — og hvorfor de ikke gør noget visuelt endnu (2026-12-04)
+
+**Brugerens spørgsmål:** når man eksporterer classic-overlayet, bør eksporten så ikke vise at det er bygget op med lag? Og Wraeclast-gruppens `"Layers"` med `PatternKind: "camo"` blev ikke set i editoren.
+
+**Svar verificeret i data:**
+- Wraeclast-gruppens eksport **indeholder** faktisk lag-stakken: `Layers count: 2` → `solid #0E0B08` (0.95) + `gradient #5C4316` (0.35), begge `PatternKind=camo`. De var blot placeret efter `Skin` (60 linjer), så de lå uden for det synlige område i det lille editor-felt.
+- **Rækkefølgen er ændret:** `_aiInstructions → Blueprint → Skin → _standardOverlay`, så blueprintet (med `Layers`, `Layout`, `Groups`) står først.
+
+**Vigtig indsigt (skal huskes):** `Blueprint.Layers` er **endnu ikke renderet** — der er kun én kode-reference til `.Layers` uden for modellen, og den synlige baggrund kommer fra `Skin.BarBackgroundColor` (classic: `#202020`; blueprintets ene lag er også `#202020`, så det ligner "det virker"). Derfor er lagene i dag *beskrivende data*, ikke visuel virkelighed — en AI kan ændre dem uden effekt.
+
+**Næste skridt for at gøre eksporten sandfærdig = layer-renderer:**
+1. `OverlayLayerBrushFactory`: byg en brush-stak af `IReadOnlyList<OverlayLayer>` — `solid` (farve+opacity), `gradient` (Color2→Color), `camo`/`pattern` (genbrug `SkinPatternFactory`), `scanlines` (DrawingBrush), `image` (ImageBrush).
+2. `GamingOverlayBar`: brug stakken som barens baggrund for **den gruppe baren viser** (ikke det globale skin).
+3. `OverlayLayerGroup.LayersJson` (som `SkinJson`) + adoption/import/eksport, så lagene bliver pr. gruppe.
+4. Derefter **billed-lag + bleed** (billedet må stikke ud over bjælken; vindue = bjælke + bleed pr. side).
+
+**Verifikation:** `help-smoke -- snippet` printer nu også `Layers count` + hvert lags Type/Color/PatternKind/Opacity → `Layers count: 2 … PASS`. Deployet `59976040…`, app + agent kører, 0 exceptions.
+
+
+## Runde 46: knapper blev klippet i højre panel — og en test der fanger det (2026-12-04)
+
+**Brugerens fejl:** efter panel-ombygningen kunne man ikke nå "Kopiér/Anvend/Åbn i editor" — de lå under panelkanten, og siden kan ikke scrolles.
+
+**Årsag:** tre `*`-rækker (lag-liste, egenskaber, editor) med for højt indhold i editor-rækken. Editor-indholdet (textbox + hint + 4 knap-rækker + status) var højere end rækken → `Grid` klippede bunden (der er ingen side-scroll).
+
+**Rettelser:**
+1. Rækkefordeling: lag `*` MinHeight 110, egenskaber `*` MinHeight 150, splitter `Auto`, editor `*` MinHeight 250 (lag-listen får ikke længere `2*` og spiser pladsen).
+2. Editor-indholdet komprimeret: **én** knap-række med tre kolonner (Indlæs · Kopiér · Anvend), derunder "Åbn i editor", derefter status. Hint-teksten ligger mellem textbox og knapper. TextBox `MinHeight="70"`, alle øvrige rækker `Auto` → knapperne kan ikke skubbes ud.
+
+**Ny test (vigtig):** `help-smoke -- skin` måler nu **om knapperne ligger inden for siden**:
+```
+OK: Skin Studio rendered, no clipped buttons
+```
+Den fejlede før rettelsen med `CLIPPED: Kopiér (bottom=897 > page=886)`, `Anvend som ny gruppe (897>886)`, `Åbn i editor (929>886)` — dvs. den fangede præcis brugerens problem. Testen kører ved 1400×900.
+
+Build 0/0 · `-- skin` OK · `-- snippet` PASS · deployet `714A7A1D…` · app + agent kører, 0 exceptions.
+
+
+## Runde 47: værktøjsrail i sidebaren — tænd/sluk paneler (2026-12-04)
+
+**Brugerens ønske:** en smal værktøjsrail (Photoshop-stil) i højre sidebar til at tænde/slukke paneler, så man fx kan se **kun** lag-panelet, og så lag-panelet fylder hele sidebaren.
+
+### Implementeret
+1. **Ny `Helpers/BoolToGridLengthConverter.cs`**: binder en `RowDefinition.Height` til en bool (true → `*`, false → `0`), med valgfri vægt via `ConverterParameter`.
+2. **Rail i sidebaren:** den højre `Border` er nu et 2-kolonne Grid — rail (38 px, `#101114`) + panelindhold. Tre `ToggleButton`s:
+   - `▤` = Lag (`SkinStudioShowLayers`)
+   - `⚙` = Egenskaber (`SkinStudioShowProperties`) — tooltip `SkinStudioPropertiesTitleText`
+   - `</>` = Editor (`SkinStudioShowEditor`) — tooltip `SkinStudioAiSnippetTitleText`
+3. **VM-tilstand i `MainViewModel.Overlay.SkinStudio.cs`:** de tre bools + `SkinStudioLayersSplitterVisible` / `SkinStudioEditorSplitterVisible`, der styrer splitternes synlighed.
+4. **Rækkehøjder** bundet til toggles (lag 1.2*, egenskaber 1*, editor 1.2*), og **`Visibility`** bundet på selve panel-indholdet (lag-liste, egenskabs-ScrollViewer, editor-Expander) — så et skjult panel både får 0 højde **og** fjernes fra layoutet (ellers blev knapper målt uden for siden).
+
+### Test (harness udvidet)
+`help-smoke -- skin` tjekker nu to ting:
+```
+OK: Skin Studio rendered, no clipped buttons
+OK: editor hidden, layer list fills the sidebar, nothing clipped
+```
+Første check springer bevidst knapper inde i en `ScrollViewer` over (de kan scrolles til); anden check slår editoren fra via `SkinStudioShowEditor = false` og verificerer at intet havner uden for siden.
+
+**Kendt begrænsning:** toggle-tilstanden huskes kun i hukommelsen (nulstilles ved genstart). Kan persisteres senere som de øvrige Skin Studio-indstillinger.
+
+Build 0/0 · `-- skin` OK/OK · `-- snippet` PASS · deployet `55724A85…` · app + agent kører, 0 exceptions.
+
+
+## Runde 48: rail-toggles i mørkt tema + editoren som overlay (2026-12-04)
+
+**Brugerens to fejl:**
+1. De valgte rail-knapper var **for lyse** (WPF's standard `ToggleButton`-checked-look er lys grå).
+2. Når editoren blev trukket højere, **skrumpede lag-listen** — panelerne skal lægge sig *over* hinanden, ikke skubbe.
+
+### Rettelser
+1. **`SidebarRailToggleStyle`** (ny style i `SkinStudioPage.xaml`): egen `ControlTemplate` med mørk baggrund (`#16181C`), diskret kant (`#2A2D31`), hover `#22262C`, checked `#2B3138` + **blå accent-kant** `#4C8DFF` og hvid forgrund. Ingen systemfarver tilbage.
+2. **Editoren er nu et overlay:**
+   - Den er flyttet til `Grid.Row="3" Grid.RowSpan="2"`, `VerticalAlignment="Bottom"`, `Panel.ZIndex="10"`, `Height="{Binding SkinStudioEditorHeight}"` → den dækker lag/egenskaber i stedet for at tage rækker fra dem.
+   - **Trækgreb**: `Thumb` (7 px, `SizeNS`) over editoren → `EditorGrip_DragDelta` justerer `SkinStudioEditorHeight` (clamp 160–1400). Træk op = højere editor.
+   - De to gamle rækker (splitter + editor) er fjernet fra rækkedefinitionerne.
+
+### Harness-checks (alle tre)
+```
+OK: Skin Studio rendered, no clipped buttons
+OK: taller editor does not shrink the layer list (425 px)
+OK: editor hidden, layer list fills the sidebar, nothing clipped
+```
+Den midterste er ny og verificerer præcis brugerens klage: lag-listen beholder sin højde (425 px) uanset editor-højden.
+
+Build 0/0 · deployet `766A7225…` · app + agent kører, 0 exceptions.
+
+
+## Runde 49: Skin Studio bruger appens knap- og dropdown-design (2026-12-04)
+
+**Brugerens ønske:** Skin Studios knapper og dropdowns skal se ud som på **Gaming Overlay-siden** (og de øvrige sider), så siderne får et ens look.
+
+### Ændringer
+1. **Delte knap-styles:** `OverlayActionButtonStyle` (blå primær) og `OverlaySecondaryButtonStyle` (mørk/lys sekundær med tema-triggere) lå som **lokale** ressourcer i `GamingOverlayPage.xaml`. De er flyttet til **`Views/StartsideStyles.xaml`** (app-dækkende, merges af App.xaml) og fjernet fra Gaming Overlay-siden — så begge sider deler dem.
+2. **Skin Studio** bruger nu de samme nøgler:
+   - **Primær** (`OverlayActionButtonStyle`): "Anvend som ny gruppe".
+   - **Sekundær** (`OverlaySecondaryButtonStyle`): Indlæs nuværende kode, Kopiér, Åbn i editor, snippet Anvend/Nulstil/Indsæt, skabelon Indlæs/Anvend/Fjern, og bar-size **Apply**.
+   - **Dropdowns**: `StudioComboBoxStyle` → **`Win11ComboBoxStyle`** (både blend-dropdownen og snippet-biblioteket).
+   - **Slider**: Opacity-slideren bruger **`ModernSliderStyle`**.
+3. De kompakte ikon-knapper i lag-værktøjslinjen (↶ 📁 ＋ 🗑 🔒) og rail-toggles beholder deres eget udseende (de er ikon-only og skal være små).
+
+### Verifikation
+`help-smoke -- skin` (tre checks):
+```
+OK: Skin Studio rendered, no clipped buttons
+OK: taller editor does not shrink the layer list (419 px)
+OK: editor hidden, layer list fills the sidebar, nothing clipped
+```
+`-- snippet` → PASS. Build 0/0 · deployet `687EDAD4…` · app + agent kører, 0 exceptions.
+
+
+## Runde 50: fælles scrollbar + blend/opacity flyttet til Egenskaber (2026-12-04)
+
+**Brugerens to punkter:**
+1. Skin Studio skal bruge **samme scrollbar** som de øvrige sider.
+2. "Normal"-dropdown + Opacity 0–100 % stod i panel-headeren og blev vist **selv når intet var valgt** — de hører til det valgte lag og bør ligge i **Egenskaber**.
+
+### Ændringer (`Views/Settings/Pages/SkinStudioPage.xaml`)
+1. **Scrollbar:** `<Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsPageScrollBarStyle}" />` tilføjet i `UserControl.Resources` → både canvas- og egenskabs-scrolleren bruger appens scrollbar.
+2. **Blend/opacity flyttet:** den 24-linjers blok fra panel-headeren (række 1) er fjernet og indsat i **`GenericColorSection`** (Egenskaber), som kun vises for en valgt modul/lag. Layoutet er tilpasset den smalle panelbredde: "Blend mode"-label + `Win11ComboBoxStyle`-dropdown, og en 3-kolonne Opacity-række (label · slider · %). Elementnavnene `OpacitySlider`/`OpacityValueText` er bevaret, så code-behind (`OpacitySlider_ValueChanged`, `UpdateLayerToolbarState`, `LoadGroupPanel`) virker uændret.
+
+**Verifikation:** `help-smoke -- skin` → 3× OK (ingen klippede knapper, editor-overlay rører ikke lag-listen, skjult editor fylder). Build 0/0 · deployet `2A9CB429…` · app + agent kører, 0 exceptions.
+
+
+## Runde 51: delelinje mellem Lag og Egenskaber (2026-12-04)
+
+**Brugerens ønske:** en synlig divider mellem lag-listen og egenskabs-panelet i Skin Studio. **Opdateret til 3 px højde med 2 px margin top/bund (runde 51b).**
+
+**Ændring (`SkinStudioPage.xaml`):** en 1 px `Border` (`#2A2D31`, 6 px luft under) i `Grid.Row="4"` med `VerticalAlignment="Top"` og `Panel.ZIndex="2"` — den ligger oven på egenskabs-scrolleren, så den ikke skjules af dennes indhold. `Visibility` er bundet til `SkinStudioShowProperties`, så linjen forsvinder når panelet slås fra via rail'en.
+
+Build 0/0 · `help-smoke -- skin` → 3× OK · deployet `96CB22BA…` · app + agent kører, 0 exceptions.
+
+
+**Runde 51c:** Lag og Egenskaber lå for tæt — lag-listen fik `Margin="0,0,0,12"`, egenskabs-scrolleren `Padding="0,14,10,0"` + `Margin="0,2,0,0"` (og den eksisterende `Padding` blev flettet ind i stedet for at stå dobbelt). Samlet luft omkring de 3 px divider: ~12 px over + 2 px + 3 px + 2 px + 14 px under. Build 0/0, `-- skin` 3× OK, deployet `A52A1A74…`.
+
+**Runde 51d:** bundmarginen under divideren var stadig for lille — egenskabs-scrollerens `Padding` top hævet 14 -> 26 px (resten uændret: lag-liste 12 px bund, divider 3 px + 2 px, 26 px ned til "Egenskaber"). Build 0/0, `-- skin` 3× OK, deployet `B7AD873F…`, 0 exceptions.
+
+**Runde 51e (endelig divider-geometri):** luften skal matche top-marginen, og egenskabernes **scrollbar** skal starte samme sted som indholdet. Løsning: egenskabs-scrolleren har `Padding="0,0,10,0"` + `Margin="0,17,0,0"` (17 = dividerens 2+3 px + 12 px luft, så der er 12 px under stregen ligesom de 12 px over den). Dermed rykker scrollbar-baren også 17 px ned og flugter med "Egenskaber". Lag-liste: 12 px bund, divider 3 px + 2 px. Build 0/0, `-- skin` 3× OK, deployet `EFA677E1…`, 0 exceptions.
+
+## Runde 52: divider mellem Lag og Egenskaber er nu også en resizer (2026-12-04)
+
+**Brugerens ønske:** delelinjen skal kunne trækkes, ligesom grebet på "Hele overlayet som én snippet (Editor)".
+
+**VM (`MainViewModel.Overlay.SkinStudio.cs`):** ny `SkinStudioLayersSplit` (0,15–0,85, default 1,2/2,2 = 0,545 — samme udseende som før). To nye `GridLength`-properties `SkinStudioLayersRowHeight` / `SkinStudioPropertiesRowHeight` (0 når panelet er slået fra) afløser `BoolToGridLength`-bindingerne på række 3/4; begge notificeres også fra `SetSkinStudioPanelVisibility`, så rail-toggles stadig kollapser rækkerne.
+
+**View:** delelinjen er nu en `Thumb` (`LayersSplitterGrip`, 13 px ramme om en 3 px linje, `Cursor=SizeNS`, hover lyser linjen op) med `Visibility` bundet til `SkinStudioLayersSplitterVisible`. `DragDelta` → `LayersSplitterGrip_DragDelta` regner andelen ud fra de to rækkers `ActualHeight`, så panelet beholder sit forhold når vinduet ændres.
+
+**Harness (`.local-state/help-smoke -- skin`, 5 checks):** ny check "divider resizes the panels" (kalder handleren via reflection med DragDelta(0,60) → lag 430→490 px, egenskaber 369→309 px) og ny check "properties hidden, layer list owns the sidebar" (frisk page med `SkinStudioShowProperties=false` → egenskabsrække 0 px, lag-liste 813 px, resizer skjult).
+
+**Lært (til cheatsheet/CHAT_STATE):** WPF-layout opdaterer ikke rækkehøjder på en allerede-udlagt, skjult test-window (`UpdateLayout()`/`InvalidateMeasure()`/`Measure+Arrange`/`window.Width=` hjalp ikke) — verificér layout-ændringer i et **friskt** page/window i harnesset i stedet. `RowDefinition` i harness-kode skal skrives `System.Windows.Controls.RowDefinition` (ingen using i Program.cs).
+
+Build 0/0 · deployet `4D11A07A…` · app + agent kører · 0 exceptions.
+
+## Runde 52: divider mellem Lag og Egenskaber er nu også en resizer (2026-12-04)
+
+**Brugerens ønske:** delelinjen skal kunne trækkes, ligesom grebet på "Hele overlayet som én snippet (Editor)".
+
+**VM (`MainViewModel.Overlay.SkinStudio.cs`):** ny `SkinStudioLayersSplit` (0,15–0,85, default 1,2/2,2 = 0,545 — samme udseende som før). To nye `GridLength`-properties `SkinStudioLayersRowHeight` / `SkinStudioPropertiesRowHeight` (0 når panelet er slået fra) afløser `BoolToGridLength`-bindingerne på række 3/4; begge notificeres også fra `SetSkinStudioPanelVisibility`, så rail-toggles stadig kollapser rækkerne.
+
+**View (`SkinStudioPage.xaml`):** delelinjen er nu en `Thumb` (`LayersSplitterGrip`, 13 px ramme om en 3 px linje, `Cursor=SizeNS`) med `Visibility` bundet til `SkinStudioLayersSplitterVisible`. `DragDelta` → `LayersSplitterGrip_DragDelta` regner andelen ud fra de to rækkers `ActualHeight`, så panelet beholder sit forhold når vinduet ændres. Rækkerne i sidebar-grid'en er navngivet (`LayersPanelRow`, `PropertiesPanelRow`) og grid'en hedder nu `SidebarPanelsGrid`.
+
+**Runde 52b (brugerfeedback):** det lyse grib fremgik ikke. Tilføjet en lys 46×3 `CornerRadius=2` pille (`SplitterGrip`, `#4A5158`) midt på linjen — samme markør som editor-grebet — og hover lyser den op (`#8B949E`, linjen `#3D444D`).
+
+**Harness (`.local-state/help-smoke -- skin`, nu 6 checks):**
+1. no clipped buttons
+2. taller editor does not shrink the layer list
+3. divider resizes the panels (kalder handleren via reflection med `DragDelta(0,60)` → lag 430→490 px, egenskaber 369→309 px)
+4. divider shows the light grip mark (46 px)
+5. properties hidden → egenskabsrække 0 px, lag-liste 813 px, resizer skjult (køres på en **frisk** page/window)
+6. editor hidden, nothing clipped
+
+**Lært:** WPF-layout opdaterer ikke rækkehøjder på en allerede-udlagt, skjult test-window (`UpdateLayout()`, `InvalidateMeasure()`, `Measure+Arrange` og `window.Width=` hjalp alle 0) — verificér layout-ændringer i et **friskt** page/window i harnesset. I harness-kode skal typer kvalificeres (`System.Windows.Controls.RowDefinition`, `…Border`), da `Program.cs` ikke har de usings.
+
+Build 0/0 · deployet `0142941984AC` · app + agent kører · 0 exceptions.
+
+
+## Runde 52c: begge dividere er nu identiske (2026-12-04)
+
+**Brugerfeedback:** den nye divider var ikke lavet som den ved "Hele overlayet som én snippet (Editor)" — den var for lav og linjen var ikke 3 px.
+
+**Fix (`SkinStudioPage.xaml`):** `LayersSplitterGrip` bruger nu **præcis samme template** som editor-grebet: 7 px bjælke (`#22262C`, `BorderThickness="0,1,0,1"` i `#2A2D31`) med en 46×3 `CornerRadius=2` pille (`#4A5158`) centreret — dvs. 3 px's linje som i den anden divider. Forskellen er kun `Cursor="SizeNS"` + `DragDelta="LayersSplitterGrip_DragDelta"`. Hover lyser bjælken (`#2C3238`) og pillen (`#8B949E`).
+
+Editor-grebet hedder nu `EditorSplitterGrip` (til harness-sammenligning), og egenskabs-scrollerens top-margin er 17 → **19 px**, så der stadig er 12 px luft under den nu 7 px høje bjælke.
+
+**Harness-check #4 opgraderet:** "both dividers share the grip (7 px band, 46 px pill, editor 7 px)" — sammenligner de to Thumbs' `ActualHeight` og pillens bredde, så de ikke kan komme til at se forskellige ud igen.
+
+Build 0/0 · `-- skin` 6/6 OK · deployet `2DA91743…` · app + agent kører · 0 exceptions.
 

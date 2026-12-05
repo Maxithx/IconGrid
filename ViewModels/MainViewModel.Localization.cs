@@ -1,4 +1,4 @@
-using IconGrid.ViewModels.Launcher;
+﻿using IconGrid.ViewModels.Launcher;
 
 namespace IconGrid.ViewModels
 {
@@ -100,6 +100,23 @@ namespace IconGrid.ViewModels
         public string SkinStudioSnippetInsertText => _localizationState.Get(Language, "SkinStudioSnippetInsert");
         public string SkinStudioSnippetApplyText => _localizationState.Get(Language, "SkinStudioSnippetApply");
         public string SkinStudioSnippetResetText => _localizationState.Get(Language, "SkinStudioSnippetReset");
+        public string SkinStudioAiSnippetTitleText => _localizationState.Get(Language, "SkinStudioAiSnippetTitle");
+        public string SkinStudioAiSnippetHintText => _localizationState.Get(Language, "SkinStudioAiSnippetHint");
+        public string SkinStudioAiSnippetLoadText => _localizationState.Get(Language, "SkinStudioAiSnippetLoad");
+        public string SkinStudioAiSnippetCopyText => _localizationState.Get(Language, "SkinStudioAiSnippetCopy");
+        public string SkinStudioAiSnippetApplyText => _localizationState.Get(Language, "SkinStudioAiSnippetApply");
+        public string SkinStudioAiSnippetAppliedText => _localizationState.Get(Language, "SkinStudioAiSnippetApplied");
+        public string SkinStudioAiSnippetCopiedText => _localizationState.Get(Language, "SkinStudioAiSnippetCopied");
+        public string SkinStudioAiSnippetCopyFailedText => _localizationState.Get(Language, "SkinStudioAiSnippetCopyFailed");
+        public string SkinStudioAiSnippetOpenEditorText => _localizationState.Get(Language, "SkinStudioAiSnippetOpenEditor");
+        public string SkinStudioAiSnippetOpenEditorHintText => _localizationState.Get(Language, "SkinStudioAiSnippetOpenEditorHint");
+        public string SkinStudioAiSnippetEmptyText => _localizationState.Get(Language, "SkinStudioAiSnippetEmpty");
+        public string SkinStudioAiSnippetInvalidFormat => _localizationState.Get(Language, "SkinStudioAiSnippetInvalidFormat");
+        public string SkinStudioAiSnippetNoModulesText => _localizationState.Get(Language, "SkinStudioAiSnippetNoModules");
+        public string SkinStudioAiSnippetAppliedGroupFormat => _localizationState.Get(Language, "SkinStudioAiSnippetAppliedGroupFormat");
+        public string SkinStudioAiSnippetGroupFallbackName => _localizationState.Get(Language, "SkinStudioAiSnippetGroupFallbackName");
+        public string SkinStudioAiSnippetConfirmTitleText => _localizationState.Get(Language, "SkinStudioAiSnippetConfirmTitle");
+        public string SkinStudioAiSnippetConfirmMessageText => _localizationState.Get(Language, "SkinStudioAiSnippetConfirmMessage");
         public string SkinStudioSnippetAppliedText => _localizationState.Get(Language, "SkinStudioSnippetApplied");
         public string SkinStudioSnippetResetDoneText => _localizationState.Get(Language, "SkinStudioSnippetResetDone");
         public string SkinStudioSnippetEmptyText => _localizationState.Get(Language, "SkinStudioSnippetEmpty");
@@ -124,6 +141,12 @@ namespace IconGrid.ViewModels
         public string SkinStudioMenuFileText => _localizationState.Get(Language, "SkinStudioMenuFile");
         public string SkinStudioMenuEditText => _localizationState.Get(Language, "SkinStudioMenuEdit");
         public string SkinStudioMenuSaveText => _localizationState.Get(Language, "SkinStudioMenuSave");
+        public string SkinStudioMenuSaveFileText => _localizationState.Get(Language, "SkinStudioMenuSaveFile");
+        public string SkinStudioMenuOpenFileText => _localizationState.Get(Language, "SkinStudioMenuOpenFile");
+        public string SkinStudioFileFilterNameText => _localizationState.Get(Language, "SkinStudioFileFilterName");
+        public string SkinStudioFileSavedFormat => _localizationState.Get(Language, "SkinStudioFileSavedFormat");
+        public string SkinStudioFileSaveFailedFormat => _localizationState.Get(Language, "SkinStudioFileSaveFailedFormat");
+        public string SkinStudioFileOpenFailedFormat => _localizationState.Get(Language, "SkinStudioFileOpenFailedFormat");
         public string SkinStudioMenuNewGroupText => _localizationState.Get(Language, "SkinStudioMenuNewGroup");
         public string SkinStudioMenuResetText => _localizationState.Get(Language, "SkinStudioMenuReset");
         public string SkinStudioMenuUndoText => _localizationState.Get(Language, "SkinStudioMenuUndo");
@@ -548,6 +571,22 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(SkinStudioSnippetInsertText));
             OnPropertyChanged(nameof(SkinStudioSnippetApplyText));
             OnPropertyChanged(nameof(SkinStudioSnippetResetText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetTitleText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetHintText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetLoadText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetCopyText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetApplyText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetAppliedText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetCopiedText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetCopyFailedText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetOpenEditorText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetOpenEditorHintText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetEmptyText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetNoModulesText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetAppliedGroupFormat));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetGroupFallbackName));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetConfirmTitleText));
+            OnPropertyChanged(nameof(SkinStudioAiSnippetConfirmMessageText));
             OnPropertyChanged(nameof(SkinStudioSnippetAppliedText));
             OnPropertyChanged(nameof(SkinStudioSnippetResetDoneText));
             OnPropertyChanged(nameof(SkinStudioSnippetEmptyText));
@@ -572,6 +611,12 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(SkinStudioMenuFileText));
             OnPropertyChanged(nameof(SkinStudioMenuEditText));
             OnPropertyChanged(nameof(SkinStudioMenuSaveText));
+            OnPropertyChanged(nameof(SkinStudioMenuSaveFileText));
+            OnPropertyChanged(nameof(SkinStudioMenuOpenFileText));
+            OnPropertyChanged(nameof(SkinStudioFileFilterNameText));
+            OnPropertyChanged(nameof(SkinStudioFileSavedFormat));
+            OnPropertyChanged(nameof(SkinStudioFileSaveFailedFormat));
+            OnPropertyChanged(nameof(SkinStudioFileOpenFailedFormat));
             OnPropertyChanged(nameof(SkinStudioMenuNewGroupText));
             OnPropertyChanged(nameof(SkinStudioMenuResetText));
             OnPropertyChanged(nameof(SkinStudioMenuUndoText));

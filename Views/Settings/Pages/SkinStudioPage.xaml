@@ -1,15 +1,56 @@
-<UserControl x:Class="IconGrid.Views.SkinStudioPage"
+﻿<UserControl x:Class="IconGrid.Views.SkinStudioPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:views="clr-namespace:IconGrid.Views"
+             xmlns:helpers="clr-namespace:IconGrid.Helpers"
              mc:Ignorable="d"
              Background="Transparent"
              UseLayoutRounding="True"
              SnapsToDevicePixels="True">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <helpers:BoolToGridLengthConverter x:Key="BoolToGridLength" />
+
+        <!-- Same scrollbar as the other settings pages. -->
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource SettingsPageScrollBarStyle}" />
+        <!-- Sidebar tool-rail toggle: dark in every state (the stock ToggleButton turns
+             light grey when checked, which reads as a light theme control). -->
+        <Style x:Key="SidebarRailToggleStyle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Margin" Value="4,0,4,6" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Foreground" Value="#8B949E" />
+            <Setter Property="Background" Value="#16181C" />
+            <Setter Property="BorderBrush" Value="#2A2D31" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Chrome" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#22262C" />
+                                <Setter Property="Foreground" Value="#C9D1D9" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#2B3138" />
+                                <Setter TargetName="Chrome" Property="BorderBrush" Value="#4C8DFF" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <!-- Canvas grid: dark surface with 20 px lines (Photoshop-like work area). -->
         <DrawingBrush x:Key="CanvasGridBrush" TileMode="Tile"
@@ -217,7 +258,7 @@
             <ColumnDefinition Width="230" MinWidth="180" />
             <ColumnDefinition Width="*" MinWidth="320" />
             <ColumnDefinition Width="5" />
-            <ColumnDefinition Width="340" MinWidth="280" MaxWidth="720" />
+            <ColumnDefinition Width="340" MinWidth="280" MaxWidth="1400" />
         </Grid.ColumnDefinitions>
 
         <!-- ============ LEFT: module library ============ -->
@@ -300,6 +341,8 @@
                         <MenuItem Header="{Binding SkinStudioMenuFileText}"
                                   ItemContainerStyle="{StaticResource CanvasMenuItemStyle}">
                             <MenuItem Header="{Binding SkinStudioMenuSaveText}" Click="MenuSave_Click" />
+                                        <MenuItem Header="{Binding SkinStudioMenuSaveFileText}" Click="MenuSaveFile_Click" />
+                                        <MenuItem Header="{Binding SkinStudioMenuOpenFileText}" Click="MenuOpenFile_Click" />
                             <MenuItem Header="{Binding SkinStudioMenuNewGroupText}" Click="MenuNewGroup_Click" />
                             <Separator />
                             <MenuItem Header="{Binding SkinStudioMenuResetText}" Click="MenuReset_Click" />
@@ -395,7 +438,7 @@
                                          bar-specific values come from this template's item. -->
                                     <views:GamingOverlayBar IsPreview="True"
                                                             MinWidth="80"
-                                                            DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            DataContext="{Binding DataContext.PreviewContext, ElementName=ItemRoot}"
                                                             BlocksSource="{Binding DataContext.Blocks, ElementName=ItemRoot}"
                                                             ChromeGroupId="{Binding DataContext.GroupId, ElementName=ItemRoot}"
                                                             IsVerticalOverride="{Binding DataContext.IsVertical, ElementName=ItemRoot}"
@@ -472,12 +515,34 @@
         </Grid>
         <!-- ============ RIGHT: layers + properties ============ -->
         <Border Grid.Column="3" Background="#141518" BorderBrush="#2A2D31" BorderThickness="1,0,0,0">
-            <Grid Margin="12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Tool rail: switches the sidebar panels on and off, Photoshop style. -->
+                <Border Grid.Column="0" Background="#101114" BorderBrush="#2A2D31" BorderThickness="0,0,1,0">
+                    <StackPanel Width="38" Margin="0,8,0,0">
+                        <ToggleButton Style="{StaticResource SidebarRailToggleStyle}" ToolTip="{Binding SkinStudioLayersTitleText}"
+                                      IsChecked="{Binding SkinStudioShowLayers, Mode=TwoWay}"
+                                      Content="▤" />
+                        <ToggleButton Style="{StaticResource SidebarRailToggleStyle}" ToolTip="{Binding SkinStudioPropertiesTitleText}"
+                                      IsChecked="{Binding SkinStudioShowProperties, Mode=TwoWay}"
+                                      Content="⚙" />
+                        <ToggleButton Style="{StaticResource SidebarRailToggleStyle}" ToolTip="{Binding SkinStudioAiSnippetTitleText}"
+                                      IsChecked="{Binding SkinStudioShowEditor, Mode=TwoWay}"
+                                      Content="&lt;/&gt;" />
+                    </StackPanel>
+                </Border>
+
+                <Grid x:Name="SidebarPanelsGrid" Grid.Column="1" Margin="12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
+                    <RowDefinition x:Name="LayersPanelRow" Height="{Binding SkinStudioLayersRowHeight}" />
+                    <RowDefinition x:Name="PropertiesPanelRow" Height="{Binding SkinStudioPropertiesRowHeight}" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
@@ -490,30 +555,6 @@
                     <TextBlock Grid.Column="1" Text="☰" Foreground="#8B949E" />
                 </Grid>
 
-                <Grid Grid.Row="1" Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="88" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="90" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Read-only "blend mode" field: WPF has no real blend modes yet, but it must
-                         look like a normal light dropdown with dark text. -->
-                    <ComboBox Grid.Column="0" Style="{StaticResource StudioComboBoxStyle}"
-                              IsHitTestVisible="False" Focusable="False">
-                        <ComboBoxItem Content="Normal" IsSelected="True" />
-                    </ComboBox>
-
-                    <TextBlock Grid.Column="2" Text="Opacity:" Foreground="#C9D1D9" FontSize="11"
-                               VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <Slider x:Name="OpacitySlider" Grid.Column="3" VerticalAlignment="Center"
-                            Minimum="0" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="True"
-                            ValueChanged="OpacitySlider_ValueChanged" />
-                    <TextBlock x:Name="OpacityValueText" Grid.Column="4" Text="100%" Foreground="#C9D1D9" FontSize="11"
-                               VerticalAlignment="Center" Margin="6,0,0,0" />
-                </Grid>
 
                 <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,6">
                     <TextBlock Text="Layer:" Foreground="#C9D1D9" FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -529,7 +570,7 @@
                     <Button Style="{StaticResource LayerRowButtonStyle}" Content="🔒" ToolTip="Lock / unlock the selected layer or group"
                             Click="ToggleLock_Click" Foreground="#C9D1D9" />
                 </StackPanel>
-                <Grid Grid.Row="3">
+                <Grid Grid.Row="3" Margin="0,0,0,12" Visibility="{Binding SkinStudioShowLayers, Converter={StaticResource BoolToVisibility}}">
                 <ListBox x:Name="LayersList"
                          Background="Transparent" BorderThickness="0" Foreground="#E6EDF3"
                          ItemsSource="{Binding GamingOverlayLayerItems}"
@@ -648,8 +689,30 @@
                     </Border>
                 </Grid>
 
-                <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto" MaxHeight="430"
-                              Padding="0,0,10,0" Margin="0,10,0,0">
+                <!-- Divides Lag and Egenskaber, and doubles as the resizer between them.
+                     Same grip as the snippet editor's divider so the two read as one control. -->
+                <Thumb x:Name="LayersSplitterGrip" Grid.Row="4" Height="7" VerticalAlignment="Top"
+                       Panel.ZIndex="2" Cursor="SizeNS" DragDelta="LayersSplitterGrip_DragDelta"
+                       Visibility="{Binding SkinStudioLayersSplitterVisible, Converter={StaticResource BoolToVisibility}}">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Border x:Name="Grip" Background="#22262C" BorderBrush="#2A2D31"
+                                    BorderThickness="0,1,0,1">
+                                <Border x:Name="SplitterGrip" Width="46" Height="3" CornerRadius="2"
+                                        Background="#4A5158"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Grip" Property="Background" Value="#2C3238" />
+                                    <Setter TargetName="SplitterGrip" Property="Background" Value="#8B949E" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
+                <ScrollViewer Grid.Row="4" Padding="0,0,10,0" Visibility="{Binding SkinStudioShowProperties, Converter={StaticResource BoolToVisibility}}" VerticalScrollBarVisibility="Auto"
+                              Margin="0,19,0,0">
                     <StackPanel Margin="0,0,2,0">
                         <TextBlock Text="{Binding SkinStudioPropertiesTitleText}" FontSize="13" FontWeight="SemiBold"
                                    Foreground="#E6EDF3" Margin="0,0,0,8" />
@@ -659,6 +722,26 @@
                                   Foreground="#8B949E" FontSize="11" Margin="0,0,0,8" />
                         <TextBlock x:Name="SelectedModuleText" Foreground="#8B949E" FontSize="12" Text="—" />
                         <StackPanel x:Name="GenericColorSection">
+                    <!-- Blend + opacity for the selected layer (they used to sit in the panel
+                         header, where they were shown even when nothing was selected). -->
+                    <TextBlock Text="Blend mode" Foreground="#8B949E" FontSize="10" Margin="0,0,0,4" />
+                    <ComboBox Style="{StaticResource Win11ComboBoxStyle}" IsHitTestVisible="False" Focusable="False">
+                        <ComboBoxItem Content="Normal" IsSelected="True" />
+                    </ComboBox>
+                    <Grid Margin="0,8,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Opacity:" Foreground="#C9D1D9" FontSize="11"
+                                   VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <Slider x:Name="OpacitySlider" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ModernSliderStyle}"
+                                Minimum="0" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="True"
+                                ValueChanged="OpacitySlider_ValueChanged" />
+                        <TextBlock x:Name="OpacityValueText" Grid.Column="2" Text="100%" Foreground="#C9D1D9" FontSize="11"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </Grid>
                             <TextBlock Margin="0,10,0,4" Foreground="#8B949E" FontSize="11" Text="Label" />
                             <TextBox x:Name="PropLabelBox" Padding="6,4" Background="#1E2126" Foreground="#D7DCE2"
                                      BorderBrush="#33373D" LostFocus="PropLabelBox_LostFocus" />
@@ -693,14 +776,14 @@
                                 <TextBox x:Name="GroupBarHeightBox" Grid.Column="2" Padding="6,4"
                                          Background="#1E2126" Foreground="#D7DCE2" BorderBrush="#33373D"
                                          LostFocus="GroupBarSize_LostFocus" />
-                                <Button Grid.Column="4" Padding="8,2" Content="Apply"
+                                <Button Grid.Column="4" Padding="10,3" Content="Apply" Style="{StaticResource OverlaySecondaryButtonStyle}"
                                         Click="GroupBarSize_Click" ToolTip="Use this size for the group's bar" />
                             </Grid>
                         </StackPanel>
 
                         <StackPanel x:Name="ModuleGroupSection" Visibility="Collapsed" Margin="0,12,0,0">
                             <TextBlock Margin="0,0,0,4" Foreground="#8B949E" FontSize="11" Text="{Binding SkinStudioModuleGroupLabelText}" />
-                            <ComboBox x:Name="ModuleGroupBox" Style="{StaticResource StudioComboBoxStyle}"
+                            <ComboBox x:Name="ModuleGroupBox" Style="{StaticResource Win11ComboBoxStyle}"
                                       DisplayMemberPath="Name"
                                       SelectionChanged="ModuleGroupBox_SelectionChanged" />
                         </StackPanel>
@@ -711,7 +794,7 @@
                                        Foreground="#E6EDF3" Margin="0,0,0,6" />
 
                             <TextBlock Margin="0,0,0,4" Foreground="#8B949E" FontSize="11" Text="{Binding SkinStudioMeterStyleLabelText}" />
-                            <ComboBox x:Name="MeterStyleBox" Style="{StaticResource StudioComboBoxStyle}"
+                            <ComboBox x:Name="MeterStyleBox" Style="{StaticResource Win11ComboBoxStyle}"
                                       SelectionChanged="MeterStyleBox_SelectionChanged">
                                 <ComboBoxItem Content="Bar" Tag="bar" />
                                 <ComboBoxItem Content="Ring" Tag="ring" />
@@ -799,10 +882,10 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <ComboBox x:Name="SnippetLibraryBox" Style="{StaticResource StudioComboBoxStyle}"
+                                <ComboBox x:Name="SnippetLibraryBox" Style="{StaticResource Win11ComboBoxStyle}"
                                           DisplayMemberPath="Title"
                                           SelectionChanged="SnippetLibraryBox_SelectionChanged" />
-                                <Button Grid.Column="1" Margin="6,0,0,0" Padding="10,2" Click="SnippetInsert_Click"
+                                <Button Grid.Column="1" Margin="6,0,0,0" Padding="10,2" Click="SnippetInsert_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
                                         Content="{Binding SkinStudioSnippetInsertText}" />
                             </Grid>
                             <TextBox x:Name="SnippetEditorBox" Margin="0,8,0,0" Padding="6,4" Height="96"
@@ -811,9 +894,9 @@
                                      TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
                                      HorizontalScrollBarVisibility="Auto" />
                             <WrapPanel Margin="0,8,0,0">
-                                <Button Padding="12,4" Margin="0,0,6,4" Click="SnippetApply_Click"
+                                <Button Padding="12,4" Margin="0,0,6,4" Click="SnippetApply_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
                                         Content="{Binding SkinStudioSnippetApplyText}" />
-                                <Button Padding="12,4" Margin="0,0,6,4" Click="SnippetReset_Click"
+                                <Button Padding="12,4" Margin="0,0,6,4" Click="SnippetReset_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
                                         Content="{Binding SkinStudioSnippetResetText}" />
                             </WrapPanel>
                             <TextBlock x:Name="SnippetStatusText" Margin="0,6,0,0" FontSize="11" Foreground="#8B949E"
@@ -834,7 +917,7 @@
                                 <!-- Buttons: full-width "load code" on top, then Apply / Remove side by side,
                                      so the row stays even even when the panel is dragged narrow. -->
                                 <Button Margin="0,8,0,6" Padding="10,4" HorizontalAlignment="Stretch"
-                                        Click="TemplateLoadCode_Click"
+                                        Click="TemplateLoadCode_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
                                         Content="{Binding SkinStudioTemplateLoadCodeText}" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -843,10 +926,10 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Button Grid.Column="0" Padding="10,4" HorizontalAlignment="Stretch"
-                                            Click="TemplateApply_Click"
+                                            Click="TemplateApply_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
                                             Content="{Binding SkinStudioTemplateApplyText}" />
                                     <Button Grid.Column="2" Padding="10,4" HorizontalAlignment="Stretch"
-                                            Click="TemplateReset_Click"
+                                            Click="TemplateReset_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
                                             Content="{Binding SkinStudioTemplateResetText}" />
                                 </Grid>
                                 <TextBlock x:Name="TemplateStatusText" Margin="0,6,0,0" FontSize="11"
@@ -855,7 +938,84 @@
                         </Expander>
                     </StackPanel>
                 </ScrollViewer>
+                <!-- The overlay editor floats ABOVE the layer/properties panels (its own height,
+                     dragged with the grip) instead of squeezing them: growing the editor must not
+                     take rows away from the layer list. -->
+                <Grid Grid.Row="3" Grid.RowSpan="2" Panel.ZIndex="10" VerticalAlignment="Bottom"
+                      Height="{Binding SkinStudioEditorHeight}"
+                      Visibility="{Binding SkinStudioShowEditor, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Drag grip: pulls the editor taller/shorter over the panels below. -->
+                    <Thumb x:Name="EditorSplitterGrip" Grid.Row="0" Height="7" Cursor="SizeNS" DragDelta="EditorGrip_DragDelta">
+                        <Thumb.Template>
+                            <ControlTemplate TargetType="Thumb">
+                                <Border x:Name="Grip" Background="#22262C" BorderBrush="#2A2D31"
+                                        BorderThickness="0,1,0,1">
+                                    <Border Width="46" Height="3" CornerRadius="2" Background="#4A5158"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Grip" Property="Background" Value="#2C3238" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Thumb.Template>
+                    </Thumb>
+
+                    <Border Grid.Row="1" Background="#141518" BorderBrush="#2A2D31" BorderThickness="0,0,0,0">
+                        <Expander x:Name="AiSnippetSection" Margin="0,4,0,0" Foreground="#E6EDF3"
+                                  IsExpanded="True"
+                                  Header="{Binding SkinStudioAiSnippetTitleText}">
+                            <Grid Margin="0,8,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" MinHeight="60" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBox x:Name="AiSnippetBox" Grid.Row="0" MinHeight="60" Padding="6,4"
+                                         Background="#1E2126" Foreground="#C9D1D9" BorderBrush="#33373D"
+                                         FontFamily="Consolas" FontSize="11" AcceptsReturn="True" AcceptsTab="True"
+                                         TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Auto" VerticalAlignment="Stretch" />
+                                <TextBlock Grid.Row="1" Text="{Binding SkinStudioAiSnippetHintText}" Foreground="#8B949E"
+                                           FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <Grid Grid.Row="2" Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="4" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="4" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Padding="6,4" HorizontalAlignment="Stretch"
+                                            Click="AiSnippetLoad_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
+                                            Content="{Binding SkinStudioAiSnippetLoadText}" />
+                                    <Button Grid.Column="2" Padding="6,4" HorizontalAlignment="Stretch"
+                                            Click="AiSnippetCopy_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
+                                            Content="{Binding SkinStudioAiSnippetCopyText}" />
+                                    <Button Grid.Column="4" Padding="6,4" HorizontalAlignment="Stretch"
+                                            Click="AiSnippetApply_Click" Style="{StaticResource OverlayActionButtonStyle}"
+                                            Content="{Binding SkinStudioAiSnippetApplyText}" />
+                                </Grid>
+                                <Button Grid.Row="3" Margin="0,6,0,0" Padding="6,4" HorizontalAlignment="Stretch"
+                                        Click="AiSnippetOpenInEditor_Click" Style="{StaticResource OverlaySecondaryButtonStyle}"
+                                        ToolTip="{Binding SkinStudioAiSnippetOpenEditorHintText}"
+                                        Content="{Binding SkinStudioAiSnippetOpenEditorText}" />
+                                <TextBlock x:Name="AiSnippetStatusText" Grid.Row="4" Margin="0,4,0,0" FontSize="11"
+                                           Foreground="#8B949E" TextWrapping="Wrap" />
+                            </Grid>
+                        </Expander>
+                    </Border>
+                </Grid>
             </Grid>
+                </Grid>
         </Border>
     </Grid>
 </UserControl>

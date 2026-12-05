@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -297,6 +297,13 @@ namespace IconGrid.Models
 
         public string Id { get; set; } = "main";
         public string Name { get; set; } = DefaultName;
+
+        /// <summary>
+        /// Palette for this group only, as a serialized <see cref="GamingOverlaySkin"/>. Empty means
+        /// "use the shared palette". It lets two bars look completely different (a gold Path of
+        /// Exile bar next to the plain standard one) while sharing the same module renderer.
+        /// </summary>
+        public string SkinJson { get; set; } = string.Empty;
 
         /// <summary>
         /// The shipped base group that holds the core overlay modules. It is always the first

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using IconGrid.Models;
@@ -19,13 +19,22 @@ namespace IconGrid.ViewModels
         /// <summary>How far a bar may be dragged past the origin (keeps it on the canvas).</summary>
         public const double MinOffset = -24;
 
-        public OverlayCanvasBar(OverlayLayerGroup group, IReadOnlyList<OverlayBlock> blocks, bool isSelected, bool isActive = false)
+        public OverlayCanvasBar(
+            OverlayLayerGroup group,
+            IReadOnlyList<OverlayBlock> blocks,
+            bool isSelected,
+            bool isActive,
+            OverlayBarPreviewContext previewContext)
         {
             Group = group;
             Blocks = blocks;
             IsSelected = isSelected;
             IsActive = isActive;
+            PreviewContext = previewContext;
         }
+
+        /// <summary>Bar DataContext: the view model plus this group's own palette.</summary>
+        public OverlayBarPreviewContext PreviewContext { get; }
 
         public OverlayLayerGroup Group { get; }
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using IconGrid.Helpers.Hardware;
 using IconGrid.Helpers.Launcher;
@@ -182,6 +182,31 @@ namespace IconGrid.ViewModels
         /// while a new group is being built, each bar at its own stored position. The Vis menu can
         /// hide one orientation (horizontal or vertical) so only the variant being designed shows.
         /// </summary>
+        /// <summary>Palette of one group: its own skin when set, otherwise the shared one.</summary>
+        /// <remarks>Cached per JSON so the canvas getter does not deserialize on every bind.</remarks>
+        private readonly System.Collections.Generic.Dictionary<string, GamingOverlaySkin> _groupSkinCache = new();
+        private readonly System.Collections.Generic.Dictionary<string, string> _groupSkinCacheJson = new();
+
+        private GamingOverlaySkin ResolveGroupSkin(OverlayLayerGroup group)
+        {
+            if (string.IsNullOrWhiteSpace(group.SkinJson))
+            {
+                return _gamingOverlaySkin;
+            }
+
+            if (_groupSkinCacheJson.TryGetValue(group.Id, out var cachedJson) &&
+                string.Equals(cachedJson, group.SkinJson, System.StringComparison.Ordinal) &&
+                _groupSkinCache.TryGetValue(group.Id, out var cachedSkin))
+            {
+                return cachedSkin;
+            }
+
+            var skin = GamingOverlaySkin.FromJson(group.SkinJson);
+            _groupSkinCache[group.Id] = skin;
+            _groupSkinCacheJson[group.Id] = group.SkinJson;
+            return skin;
+        }
+
         public IReadOnlyList<OverlayCanvasBar> GamingOverlayCanvasBars
         {
             get
@@ -204,7 +229,9 @@ namespace IconGrid.ViewModels
 
                     var isSelected = string.Equals(group.Id, CanvasGroup?.Id, StringComparison.Ordinal);
                     var isActive = string.Equals(group.Id, activeId, StringComparison.Ordinal);
-                    bars.Add(new OverlayCanvasBar(group, blocks, isSelected, isActive));
+                    // Each bar previews with its own group palette, so the standard overlay keeps its
+                // look while an imported design shows its own colours.
+                bars.Add(new OverlayCanvasBar(group, blocks, isSelected, isActive, new OverlayBarPreviewContext(this, ResolveGroupSkin(group))));
                 }
 
                 return bars;
@@ -306,6 +333,7 @@ namespace IconGrid.ViewModels
 
             _gamingOverlayBlueprint.ActiveGroupId = groupId;
             CommitBlueprintLayout(_ => { });
+            ApplyActiveGroupSkin();
         }
 
         /// <summary>Switches one group between a horizontal row and a vertical column.</summary>

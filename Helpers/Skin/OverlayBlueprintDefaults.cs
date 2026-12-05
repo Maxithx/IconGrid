@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using IconGrid.Models;
 
 namespace IconGrid.Helpers.Skin
@@ -22,6 +22,18 @@ namespace IconGrid.Helpers.Skin
                 SkinId = "icongrid_classic_v1",
                 Name = "IconGrid Classic",
                 Chrome = new List<OverlayBlock>(),
+                Groups = new List<OverlayLayerGroup>
+                {
+                    // The shipped blueprint must carry its own group: the factory result is assigned
+                    // straight to the field by "Reset til classic", which skips the EnsureGroups
+                    // migration - without this the layer panel came back empty after a reset.
+                    new OverlayLayerGroup
+                    {
+                        Id = "main",
+                        Name = OverlayLayerGroup.DefaultName,
+                        IsSystem = true
+                    }
+                },
                 Theme = new OverlaySkinTheme
                 {
                     PrimaryColor = "#7CFF6B",
@@ -55,6 +67,18 @@ namespace IconGrid.Helpers.Skin
                 SkinId = "cod_mw4_tactical_v1",
                 Name = "Modern Warfare 4 Gold Edition",
                 Chrome = new List<OverlayBlock>(),
+                Groups = new List<OverlayLayerGroup>
+                {
+                    // The shipped blueprint must carry its own group: the factory result is assigned
+                    // straight to the field by "Reset til classic", which skips the EnsureGroups
+                    // migration - without this the layer panel came back empty after a reset.
+                    new OverlayLayerGroup
+                    {
+                        Id = "main",
+                        Name = OverlayLayerGroup.DefaultName,
+                        IsSystem = true
+                    }
+                },
                 Theme = new OverlaySkinTheme
                 {
                     PrimaryColor = "#00FF66",

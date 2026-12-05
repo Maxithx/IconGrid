@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using IconGrid.Helpers.Hardware;
 using IconGrid.Helpers.Launcher;
@@ -191,11 +191,58 @@ namespace IconGrid.ViewModels
 
             _gamingOverlaySkin.CopyFrom(skin);
 
+            // Remember the palette on the active group, so switching bars brings the edited look back.
+            var activeGroup = ActiveGroup;
+            if (activeGroup != null)
+            {
+                activeGroup.SkinJson = _gamingOverlaySkin.ToJson();
+            }
+
             if (save)
             {
                 SaveSettingsToConfig();
             }
 
+            OnPropertyChanged(nameof(GamingOverlaySkin));
+        }
+
+        /// <summary>
+        /// Applies the palette stored on the active group. Each group may carry its own skin, so
+        /// the standard bar and an imported design can look completely different; a group without
+        /// a stored palette leaves the shared one alone.
+        /// </summary>
+        private void ApplyActiveGroupSkin()
+        {
+            var group = ActiveGroup;
+            if (group == null)
+            {
+                return;
+            }
+
+            // A group created after the palette adoption still has to get one, otherwise switching
+            // to it would keep showing the previous bar's colours.
+            if (string.IsNullOrWhiteSpace(group.SkinJson))
+            {
+                group.SkinJson = _gamingOverlaySkin.ToJson();
+                return;
+            }
+
+            GamingOverlaySkin? skin;
+            try
+            {
+                skin = GamingOverlaySkin.FromJson(group.SkinJson);
+            }
+            catch
+            {
+                return;
+            }
+
+            if (skin == null)
+            {
+                return;
+            }
+
+            _gamingOverlaySkin.CopyFrom(skin);
             OnPropertyChanged(nameof(GamingOverlaySkin));
         }
 
