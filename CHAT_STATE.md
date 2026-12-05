@@ -5110,3 +5110,7 @@ Editor-grebet hedder nu `EditorSplitterGrip` (til harness-sammenligning), og ege
 
 Build 0/0 · `-- skin` 6/6 OK · deployet `2DA91743…` · app + agent kører · 0 exceptions.
 
+
+## Checkpoint committet + pushet (2026-12-04)
+
+Runde 28-52c er committet som **b0ddcd8** (`1aed538..b0ddcd8 main -> main`), 17 filer / +2030 -179: Skin Studio-grupper, palette pr. gruppe, snippet import/eksport, editor-overlay, vaerktoejsrail, ens knap/dropdown/slider/scrollbar-stil og divider-resizeren. `.local-state/` er gitignored (blev ikke committet), og en tom stray `Program.cs` i roden blev slettet forinden.
