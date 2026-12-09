@@ -306,6 +306,8 @@ figma-icons\                          # Design-exported icon sources
 └── *.fig                             # Original Figma files (genvejs, Layout, Startside-logo)
 
 tools\                                # Standalone helper projects
+├── git-hooks\                        # Versioned git hooks (enable: git config core.hooksPath tools/git-hooks)
+│   └── pre-commit                    # Runs the project checks, blocks the commit on a violation
 └── mcp-notes-server\                 # Local MCP server "icongrid-notes"
     ├── package.json, package-lock.json, .gitignore, TESTING.md
     ├── src\index.js                  # MCP plumbing + note tools + run_copy_benchmark

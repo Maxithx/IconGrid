@@ -145,6 +145,18 @@ node src\cli.mjs arch -v  # architecture only, incl. files that pass
 
 The limits and the documented tolerances live in `architecture-baseline.json` (repo root) — that file is the single source of truth, and `tools/mcp-notes-server/src/checks.mjs` is the single implementation. The MCP tool `check_architecture_rules` and `run_all_checks` call the same module, so MCP and CLI can never disagree. If a file must exceed its limit, add a `documentedTolerances` entry (reason + `reviewBy` + next step) instead of leaving it undocumented. The `.clinerules` file at the repo root enforces the runtime behavior rules for the agent.
 
+### Pre-commit hook (blocks a bad commit)
+
+The hook lives in the repo (`tools/git-hooks/pre-commit`), not in `.git/hooks`, so it is versioned:
+
+```powershell
+git config core.hooksPath tools/git-hooks   # one time per clone
+```
+
+Every commit then runs the checks and is **blocked on a violation**. For a deliberate work-in-progress
+commit use `git commit --no-verify` — never as a way to silence a real violation.
+
+
 ## Current focus
 
 - Fix Windows startup so IconGrid no longer launches extra elevated instances.

@@ -15,6 +15,9 @@
 - ✅ **Fase 1: maskinelt håndhævede arkitekturregler** — `architecture-baseline.json` (grænser +
   dokumenterede tolerancer) + `tools/mcp-notes-server/src/checks.mjs` (én implementering til både
   MCP og CLI) + `node tools\mcp-notes-server\src\cli.mjs` (exit 1 ved violation).
+- ✅ **Fase 4: pre-commit hook** — `tools/git-hooks/pre-commit` kører checkene og **blokerer commit**
+  ved violation (aktiveret med `git config core.hooksPath tools/git-hooks`; verificeret: 1601-linjers
+  testfil blev afvist). `git commit --no-verify` = bevidst WIP.
 - 🚧 **Fase 2: .MD-oprydning** — dubletter og forældede noter slettet/flettet; CHAT_STATE erstattet
   af denne slanke fil; topics får front-matter.
 - App: **0.7.0-beta.7**, deployet til `C:\IconGrid` (DLL 05-12 18:44).
@@ -25,23 +28,19 @@
 - Version `0.7.0-beta.7` konsistent (AssemblyInfo.cs + README.md)
 - Lokalisering **588 en / 588 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
 
-## Working tree (ikke committet — kræver bruger-godkendelse)
-- Skin Studio/import: `ViewModels/MainViewModel.Overlay.Blueprint.cs`,
-  `Views/Settings/Pages/SkinStudioPage.xaml.cs`, `ViewModels/MainViewModel.Overlay.Groups.cs`
-- Håndhævelse: `architecture-baseline.json` (ny), `tools/mcp-notes-server/src/checks.mjs` (ny),
-  `src/cli.mjs` (ny), `check.cmd` (ny wrapper), `src/index.js` (−329 linjer, bruger nu checks.mjs),
-  `package.json`
-- Docs: `.clinerules`, `AGENT.md`, `ARCHITECTURE_RULES.md`, `PROJECT_STRUCTURE.md`, `VERSIONING.md`,
-  `CHAT_STATE.md`
-- Slettet i Fase 2: `COLLABORATOR_GUIDE.md` (tracked → git) + 10 `.local-state`-noter
-  (backup: `_backups/md-consolidation-2026-12-05/`)
+## Working tree
+- **Rent** — alt er committet og pushet: `4ec3a55` (Skin Studio-import), `4a1c707` (håndhævelse +
+  .MD-oprydning) og senest pre-commit hook'en (`tools/git-hooks/pre-commit` + doc-opdateringer).
 
 ## Good next steps
-1. **Zoom-funktion på Skin Studio-canvas** (zoom ind/ud, Ctrl+hjul, nulstil til 100 %) — tag
-   arkitektur-beslutningen først (Refactor Trigger: `SkinStudioPage.xaml.cs` er 1703 linjer).
-2. **Fase 3**: SQLite/FTS5-hukommelse — `session_start`, `log_session`, `search_notes`, `reindex`.
-3. **Fase 4**: pre-commit hook + `npm run session-end` (rewrite CHAT_STATE, opdater index, kør checks).
-4. Ryd tolerancerne når tid: split `SystemMonitor` (FPS-state ud), udtræk Skin Studio-viewport.
+1. **Zoom-funktion på Skin Studio-canvas** i en frisk session, i to trin: (a) udtræk canvas-viewporten
+   til `Controls/Common/SkinStudioCanvasViewport` (ren flytning → tolerancen for
+   `SkinStudioPage.xaml.cs` bliver `resolved`), (b) tilføj zoom (50–300 %, `−`/`100 %`/`+`,
+   Ctrl+hjul, Ctrl+0, 3 punkter i Vis-menuen, 3-4 nye lok.nøgler). Ikke persisteret.
+2. Ryd tolerancerne: split `SystemMonitor` (FPS-state ud) som en selvstændig refactor-session.
+3. **Fase 3 (FTS5-hukommelse) er bevidst udskudt** — noterne gik fra ~1,2 MB til ~250 KB, så grep +
+   `index.md` er rigeligt indtil korpus vokser igen. `npm run session-end` (Fase 4-rest) kan vente.
+4. Din kø af bruger-tests: Hardware-siden, GPU Tuning-siden, PoE ~1700 MHz, launcher-menuer/drag&drop.
 
 ## Afventer bruger-test (fra tidligere sessioner — detaljer i arkivet)
 - Hardware-siden + GPU Tuning-siden (XAML-rødder ændret; runtime ikke klik-testet).

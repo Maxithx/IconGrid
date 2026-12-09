@@ -120,6 +120,10 @@ What the checker enforces:
 
 This makes the "deliberate, traceable, time-boxed" policy below mechanical rather than a promise.
 
+**Enforced at commit time:** `tools/git-hooks/pre-commit` runs the checks and blocks the commit on a
+violation (install once per clone with `git config core.hooksPath tools/git-hooks`). `git commit
+--no-verify` exists for deliberate work-in-progress commits only — never to silence a real violation.
+
 ## File Size Limit Policy (documented tolerance)
 
 The line/method limits enforced by `check_architecture_rules` are a **proxy for cognitive complexity**, not a goal in themselves. A cohesive 1200-line file beats three artificially split 400-line files.
