@@ -97,6 +97,10 @@ public class ConfigModel
     // Hot spot alarm threshold in °C (90-105). The delta warning (>15 °C above
     // the GPU edge temperature) is independent of this value.
     public int GpuHotspotAlarmThresholdC { get; set; } = 100;
+    /// <summary>
+    /// Hardware page: show the live CPU/GPU telemetry as gauges (true) or as metric chips (false).
+    /// </summary>
+    public bool HardwareGaugeTelemetry { get; set; } = true;
     public bool ShowDesktopIcon { get; set; } = true;
     public bool ShowScrollButtons { get; set; } = true;
     public bool EnableContentScroll { get; set; } = true;

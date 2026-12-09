@@ -40,8 +40,8 @@
     },
     {
       "file": "Helpers/Launcher/SystemMonitor.cs",
-      "lines": 1321,
-      "reason": "FPS display state and network/hardware polling still live in one class.",
+      "lines": 1328,
+      "reason": "FPS display state and network/hardware polling still live in one class; the CPU power/fan telemetry for the Hardware page added 7 lines.",
       "reviewBy": "2026-12-31",
       "nextStep": "Split FPS display state from polling (Helpers/Launcher/FpsDisplayState.cs)."
     },

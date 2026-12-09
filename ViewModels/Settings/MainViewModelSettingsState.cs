@@ -45,6 +45,7 @@ namespace IconGrid.ViewModels.Settings
         public int GpuUndervoltMemoryOffsetMhz { get; set; }
         public bool GpuHotspotAlarmEnabled { get; set; }
         public int GpuHotspotAlarmThresholdC { get; set; } = 100;
+        public bool HardwareGaugeTelemetry { get; set; } = true;
         public bool ShowDesktopIcon { get; set; }
         public bool IsAlwaysOnTop { get; set; }
         public bool ShowScrollButtons { get; set; }

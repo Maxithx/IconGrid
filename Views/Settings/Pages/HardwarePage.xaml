@@ -32,6 +32,16 @@
                 <!-- Motherboard hero card -->
                 <views:TemplatePage.HeroContent>
                     <StackPanel helpers:DevInspector.Metadata="Motherboard hero card -> Views/HardwarePage.xaml">
+                        <!-- Presentation switch for the CPU/GPU telemetry: gauges or the classic chips.
+                             Uses the same toggle switch as the Startside settings rows. -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" Margin="2,0,2,10">
+                            <TextBlock Text="{Binding DataContext.HardwareGaugeTelemetryLabelText, RelativeSource={RelativeSource AncestorType=Window}}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,12,0"
+                                       Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <ToggleButton Style="{StaticResource ToggleSwitchStyle}"
+                                          IsChecked="{Binding DataContext.HardwareGaugeTelemetry, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}" />
+                        </StackPanel>
                         <Expander Style="{StaticResource HardwareHeroExpanderStyle}"
                                   IsExpanded="False"
                                   helpers:DevInspector.Metadata="Motherboard hero expander -> Views/HardwarePage.xaml">
@@ -273,34 +283,129 @@
                                         <TextBlock Margin="0,0,0,16"
                                                    Text="{Binding HardwareCpuIntroText}"
                                                    Style="{StaticResource TemplateHeroBodyStyle}" />
-                                        <Grid Margin="0,0,0,0">
-                                            <Grid.RowDefinitions>
-                                                <RowDefinition Height="Auto" />
-                                                <RowDefinition Height="Auto" />
-                                            </Grid.RowDefinitions>
-                                            <TextBlock Text="{Binding HardwareModelLabelText}"
-                                                       Style="{StaticResource TemplateSmallTextStyle}" />
-                                            <TextBlock Grid.Row="1"
-                                                       Margin="0,4,0,0"
-                                                       Style="{StaticResource TemplateCardTitleStyle}"
-                                                       Text="{Binding Overview.Cpu.Name, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
-                                                       TextWrapping="Wrap" />
+
+                                        <!-- Model on the left, cores/threads as pills on the right (telemetry mock-up). -->
+                                        <Grid Margin="0,0,0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Grid>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Text="{Binding HardwareModelLabelText}"
+                                                           Style="{StaticResource TemplateSmallTextStyle}" />
+                                                <TextBlock Grid.Row="1"
+                                                           Margin="0,4,0,0"
+                                                           Style="{StaticResource TemplateCardTitleStyle}"
+                                                           Text="{Binding Overview.Cpu.Name, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                           TextWrapping="Wrap" />
+                                            </Grid>
+
+                                            <StackPanel Grid.Column="1"
+                                                        Orientation="Horizontal"
+                                                        VerticalAlignment="Bottom"
+                                                        Margin="12,0,0,2">
+                                                <Border Style="{StaticResource HardwarePillStyle}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Ellipse Width="6" Height="6" Fill="#00E664"
+                                                                 Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Style="{StaticResource HardwarePillTextStyle}">
+                                                            <TextBlock.Text>
+                                                                <MultiBinding StringFormat="{}{0} {1}">
+                                                                    <Binding Path="Overview.Cpu.Cores" RelativeSource="{RelativeSource AncestorType={x:Type views:HardwarePage}}" />
+                                                                    <Binding Path="HardwareCoresLabelText" />
+                                                                </MultiBinding>
+                                                            </TextBlock.Text>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Style="{StaticResource HardwarePillStyle}" Margin="0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Ellipse Width="6" Height="6" Fill="#38BDF8"
+                                                                 Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Style="{StaticResource HardwarePillTextStyle}">
+                                                            <TextBlock.Text>
+                                                                <MultiBinding StringFormat="{}{0} {1}">
+                                                                    <Binding Path="Overview.Cpu.Threads" RelativeSource="{RelativeSource AncestorType={x:Type views:HardwarePage}}" />
+                                                                    <Binding Path="HardwareThreadsLabelText" />
+                                                                </MultiBinding>
+                                                            </TextBlock.Text>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
                                         </Grid>
-                                        <WrapPanel Margin="0,18,0,0">
-                                            <Border Style="{StaticResource HardwareMetricTileStyle}">
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding HardwareCoresLabelText}" Style="{StaticResource TemplateSmallTextStyle}" />
-                                                    <TextBlock Margin="0,4,0,0" Style="{StaticResource TemplateCardTitleStyle}"
-                                                               Text="{Binding Overview.Cpu.Cores, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
-                                                </StackPanel>
+
+                                        <Rectangle Height="1" Fill="#2A2D31" Opacity="0.5" Margin="0,14,0,14" />
+                                        <!-- Telemetry row: one compact gauge per metric, fixed colour per metric.
+                                             WrapPanel + ItemWidth makes the gauges wrap on narrow windows. -->
+                                        <WrapPanel ItemWidth="112"
+                                                   Visibility="{Binding DataContext.HardwareGaugeTelemetry, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="95"
+                                                                         DisplayFormat="0"
+                                                                         Unit="°C"
+                                                                         AccentBrush="{StaticResource HardwareGaugeTempBrush}"
+                                                                         Label="{Binding HardwareLiveTempLabelText}"
+                                                                         Value="{Binding DataContext.SystemMonitor.CpuTemp, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
                                             </Border>
-                                            <Border Style="{StaticResource HardwareMetricTileStyle}">
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding HardwareThreadsLabelText}" Style="{StaticResource TemplateSmallTextStyle}" />
-                                                    <TextBlock Margin="0,4,0,0" Style="{StaticResource TemplateCardTitleStyle}"
-                                                               Text="{Binding Overview.Cpu.Threads, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
-                                                </StackPanel>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="100"
+                                                                         DisplayFormat="0"
+                                                                         Unit="%"
+                                                                         AccentBrush="{StaticResource HardwareGaugeUsageBrush}"
+                                                                         Label="{Binding HardwareLiveUsageLabelText}"
+                                                                         Value="{Binding DataContext.SystemMonitor.CpuUsage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
                                             </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="4.2"
+                                                                         DisplayFormat="0.00"
+                                                                         Unit="GHz"
+                                                                         AccentBrush="{StaticResource HardwareGaugeClockBrush}"
+                                                                         Label="{Binding HardwareLiveClockLabelText}"
+                                                                         Value="{Binding DataContext.SystemMonitor.CpuClock, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="4.2"
+                                                                         DisplayFormat="0.0"
+                                                                         Unit="GHz"
+                                                                         AccentBrush="{StaticResource HardwareGaugeBoostBrush}"
+                                                                         Label="{Binding HardwareBoostLabelText}"
+                                                                         Value="{Binding Overview.Cpu.BoostClock, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="1.55"
+                                                                         DisplayFormat="0.0000"
+                                                                         ValueFontSize="13"
+                                                                         Unit="V"
+                                                                         AccentBrush="{StaticResource HardwareGaugeVoltageBrush}"
+                                                                         Label="{Binding HardwareVoltageLabelText}"
+                                                                         Value="{Binding DataContext.SystemMonitor.CpuVoltage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="95"
+                                                                         DisplayFormat="0"
+                                                                         Unit="W"
+                                                                         AccentBrush="{StaticResource HardwareGaugePowerBrush}"
+                                                                         Label="{Binding HardwareCpuPowerLabelText}"
+                                                                         Value="{Binding DataContext.SystemMonitor.CpuPower, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="2500"
+                                                                         DisplayFormat="0"
+                                                                         Unit="RPM"
+                                                                         AccentBrush="{StaticResource HardwareGaugeFanBrush}"
+                                                                         Label="{Binding HardwareCpuFanLabelText}"
+                                                                         Value="{Binding DataContext.SystemMonitor.CpuFan, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                        </WrapPanel>
+
+                                        <!-- Classic view: the metric chips this page had before the gauges. -->
+                                        <WrapPanel Visibility="{Binding DataContext.HardwareGaugeTelemetry, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBoolToVisibilityConverter}}">
                                             <Border Style="{StaticResource HardwareMetricTileStyle}">
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding HardwareLiveTempLabelText}" Style="{StaticResource TemplateSmallTextStyle}" />
@@ -329,11 +434,25 @@
                                                                Text="{Binding Overview.Cpu.BoostClock, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
                                                 </StackPanel>
                                             </Border>
-                                            <Border Style="{StaticResource HardwareMetricTileStyle}" Margin="0">
+                                            <Border Style="{StaticResource HardwareMetricTileStyle}">
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding HardwareVoltageLabelText}" Style="{StaticResource TemplateSmallTextStyle}" />
                                                     <TextBlock Margin="0,4,0,0" Style="{StaticResource TemplateCardTitleStyle}"
                                                                Text="{Binding DataContext.SystemMonitor.CpuVoltage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareMetricTileStyle}">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding HardwareCpuPowerLabelText}" Style="{StaticResource TemplateSmallTextStyle}" />
+                                                    <TextBlock Margin="0,4,0,0" Style="{StaticResource TemplateCardTitleStyle}"
+                                                               Text="{Binding DataContext.SystemMonitor.CpuPower, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareMetricTileStyle}" Margin="0,0,0,10">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding HardwareCpuFanLabelText}" Style="{StaticResource TemplateSmallTextStyle}" />
+                                                    <TextBlock Margin="0,4,0,0" Style="{StaticResource TemplateCardTitleStyle}"
+                                                               Text="{Binding DataContext.SystemMonitor.CpuFan, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
                                                 </StackPanel>
                                             </Border>
                                         </WrapPanel>
@@ -465,7 +584,80 @@
                                                        Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
                                                        Text="{Binding GpuSpecSummary, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
                                         </Grid>
-                                        <WrapPanel Margin="-6,18,0,0">
+                                        <!-- Telemetry row: one gauge per live metric (classic chips below).
+                                             WrapPanel + ItemWidth makes the gauges wrap on narrow windows. -->
+                                        <WrapPanel ItemWidth="112"
+                                                   Margin="0,18,0,0"
+                                                   Visibility="{Binding DataContext.HardwareGaugeTelemetry, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="100"
+                                                                         DisplayFormat="0"
+                                                                         Unit="°C"
+                                                                         AccentBrush="{StaticResource HardwareGaugeTempBrush}"
+                                                                         Label="{Binding DataContext.HardwareLiveTempLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuTemp, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="2000"
+                                                                         DisplayFormat="0"
+                                                                         Unit="MHz"
+                                                                         AccentBrush="{StaticResource HardwareGaugeClockBrush}"
+                                                                         Label="{Binding DataContext.HardwareLiveClockLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuClock, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}, ConverterParameter=raw}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="8000"
+                                                                         DisplayFormat="0"
+                                                                         Unit="MHz"
+                                                                         AccentBrush="{StaticResource HardwareGaugeFanBrush}"
+                                                                         Label="{Binding DataContext.HardwareMemoryClockLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuMemoryClock, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}, ConverterParameter=raw}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="8"
+                                                                         DisplayFormat="0.0"
+                                                                         Unit="GB"
+                                                                         AccentBrush="{StaticResource HardwareGaugeUsageBrush}"
+                                                                         Label="{Binding DataContext.HardwareVramUsageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuMemoryUsage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="200"
+                                                                         DisplayFormat="0"
+                                                                         Unit="W"
+                                                                         AccentBrush="{StaticResource HardwareGaugePowerBrush}"
+                                                                         Label="{Binding DataContext.HardwareGpuPowerLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuPower, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="2500"
+                                                                         DisplayFormat="0"
+                                                                         Unit="RPM"
+                                                                         AccentBrush="{StaticResource HardwareGaugeBoostBrush}"
+                                                                         Label="{Binding DataContext.HardwareGpuFanLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuFan, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="1.2"
+                                                                         DisplayFormat="0.000"
+                                                                         ValueFontSize="13"
+                                                                         Unit="V"
+                                                                         AccentBrush="{StaticResource HardwareGaugeVoltageBrush}"
+                                                                         Label="{Binding DataContext.HardwareGpuVoltageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuVoltage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="100"
+                                                                         DisplayFormat="0"
+                                                                         Unit="°C"
+                                                                         AccentBrush="{StaticResource HardwareGaugeHotspotBrush}"
+                                                                         Label="{Binding DataContext.HardwareGpuHotspotLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuHotspot, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                        </WrapPanel>
+
+                                        <WrapPanel Margin="-6,18,0,0"
+                                                   Visibility="{Binding DataContext.HardwareGaugeTelemetry, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBoolToVisibilityConverter}}">
                                             <Border Style="{StaticResource HardwareMetricTileStyle}">
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding HardwareVendorLabelText}" Style="{StaticResource TemplateSmallTextStyle}" />
@@ -536,7 +728,7 @@
                                                                Text="{Binding DataContext.SystemMonitor.GpuVoltage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
                                                 </StackPanel>
                                             </Border>
-                                            <Border Style="{StaticResource HardwareMetricTileStyle}" Margin="0">
+                                            <Border Style="{StaticResource HardwareMetricTileStyle}" Margin="0,0,0,10">
                                                 <StackPanel>
                                                     <TextBlock Text="{Binding DataContext.HardwareGpuHotspotLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" Style="{StaticResource TemplateSmallTextStyle}" />
                                                     <TextBlock Margin="0,4,0,0" Style="{StaticResource TemplateCardTitleStyle}"

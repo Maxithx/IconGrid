@@ -5,6 +5,8 @@
         <helpers:BooleanToAngleConverter x:Key="HardwareExpanderAngleConverter" />
         <helpers:DiskStateLocalizationConverter x:Key="DiskStateTextConverter" />
         <helpers:DiskHealthToBrushConverter x:Key="DiskHealthBrushConverter" />
+        <helpers:FormattedNumberToDoubleConverter x:Key="FormattedNumberConverter" />
+        <helpers:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter" />
 
         <!--
             Text styles used inside the disk list. The shared template styles bind
@@ -190,11 +192,69 @@
             </Setter>
         </Style>
 
+        <!--
+            Gauge palette: one fixed colour per metric, deliberately desaturated (~20-25 % less
+            saturated than a pure neon hue) so seven rings next to each other do not shout. Keeping
+            them here means a palette tweak is one edit, not fourteen.
+        -->
+        <SolidColorBrush x:Key="HardwareGaugeTempBrush" Color="#4CC98A" />
+        <SolidColorBrush x:Key="HardwareGaugeUsageBrush" Color="#5FA8D3" />
+        <SolidColorBrush x:Key="HardwareGaugeClockBrush" Color="#5FBF9B" />
+        <SolidColorBrush x:Key="HardwareGaugeBoostBrush" Color="#9384D6" />
+        <SolidColorBrush x:Key="HardwareGaugeVoltageBrush" Color="#D9B25A" />
+        <SolidColorBrush x:Key="HardwareGaugePowerBrush" Color="#D8935E" />
+        <SolidColorBrush x:Key="HardwareGaugeFanBrush" Color="#4FB3A8" />
+        <SolidColorBrush x:Key="HardwareGaugeHotspotBrush" Color="#D97A7A" />
+
+        <!-- One rounded box per telemetry gauge. Margin matches the chip grid; the fixed width comes
+             from the WrapPanel's ItemWidth so the gauges wrap instead of squeezing on narrow windows. -->
+        <Style x:Key="HardwareGaugeTileStyle" TargetType="Border">
+            <Setter Property="Background" Value="#12000000" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="8,10" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.IsLightTheme, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                    <Setter Property="Background" Value="#FFF4F6F8" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Small status pill (cores / threads) next to the CPU model name. -->
+        <Style x:Key="HardwarePillStyle" TargetType="Border">
+            <Setter Property="Background" Value="#181E29" />
+            <Setter Property="BorderBrush" Value="#263042" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.IsLightTheme, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                    <Setter Property="Background" Value="#FFEDF1F6" />
+                    <Setter Property="BorderBrush" Value="#FFD3DAE4" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="HardwarePillTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#CBD5E1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding DataContext.IsLightTheme, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                    <Setter Property="Foreground" Value="#334155" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <Style x:Key="HardwareMetricTileStyle" TargetType="Border">
             <Setter Property="Background" Value="#12000000" />
             <Setter Property="CornerRadius" Value="12" />
             <Setter Property="Padding" Value="12" />
-            <Setter Property="Margin" Value="0,0,10,0" />
+            <!-- The bottom margin matches the horizontal gap so a wrapped chip row (e.g. the GPU
+                 voltage/hotspot row) does not touch the row above it. -->
+            <Setter Property="Margin" Value="0,0,10,10" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding DataContext.IsLightTheme, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
                     <Setter Property="Background" Value="#FFF4F6F8" />

@@ -461,6 +461,9 @@ namespace IconGrid.ViewModels
         public string HardwareModulesLabelText => _localizationState.Get(Language, "HardwareModulesLabel");
         public string HardwareSlotsLabelText => _localizationState.Get(Language, "HardwareSlotsLabel");
         public string HardwareVoltageLabelText => _localizationState.Get(Language, "HardwareVoltageLabel");
+        public string HardwareCpuPowerLabelText => _localizationState.Get(Language, "HardwareCpuPowerLabel");
+        public string HardwareCpuFanLabelText => _localizationState.Get(Language, "HardwareCpuFanLabel");
+        public string HardwareGaugeTelemetryLabelText => _localizationState.Get(Language, "HardwareGaugeTelemetryLabel");
         public string HardwareDisksTitleText => _localizationState.Get(Language, "HardwareDisksTitle");
         public string HardwareDisksIntroText => _localizationState.Get(Language, "HardwareDisksIntro");
         public string HardwareDiskPowerLabelText => _localizationState.Get(Language, "HardwareDiskPowerLabel");
@@ -979,6 +982,9 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(HardwareModulesLabelText));
             OnPropertyChanged(nameof(HardwareSlotsLabelText));
             OnPropertyChanged(nameof(HardwareVoltageLabelText));
+            OnPropertyChanged(nameof(HardwareCpuPowerLabelText));
+            OnPropertyChanged(nameof(HardwareCpuFanLabelText));
+            OnPropertyChanged(nameof(HardwareGaugeTelemetryLabelText));
             OnPropertyChanged(nameof(HardwareDisksTitleText));
             OnPropertyChanged(nameof(HardwareDisksIntroText));
             OnPropertyChanged(nameof(HardwareDiskPowerLabelText));

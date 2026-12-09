@@ -58,6 +58,7 @@ namespace IconGrid.ViewModels.Settings
                 config.GpuUndervoltMemoryOffsetMhz = state.GpuUndervoltMemoryOffsetMhz;
                 config.GpuHotspotAlarmEnabled = state.GpuHotspotAlarmEnabled;
                 config.GpuHotspotAlarmThresholdC = state.GpuHotspotAlarmThresholdC;
+                config.HardwareGaugeTelemetry = state.HardwareGaugeTelemetry;
                 config.ShowDesktopIcon = state.ShowDesktopIcon;
                 config.IsAlwaysOnTop = state.IsAlwaysOnTop;
                 config.ShowScrollButtons = state.ShowScrollButtons;

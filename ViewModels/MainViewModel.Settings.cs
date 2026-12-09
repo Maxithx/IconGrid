@@ -78,6 +78,7 @@ namespace IconGrid.ViewModels
                 MinGpuUndervoltMemoryOffsetMhz,
                 MaxGpuUndervoltMemoryOffsetMhz);
             _gpuHotspotAlarmEnabled = state.GpuHotspotAlarmEnabled;
+            _hardwareGaugeTelemetry = state.HardwareGaugeTelemetry;
             _gpuHotspotAlarmThresholdC = Math.Clamp(
                 state.GpuHotspotAlarmThresholdC,
                 MinGpuHotspotAlarmCelsius,
@@ -283,6 +284,7 @@ namespace IconGrid.ViewModels
                 GpuUndervoltMemoryOffsetMhz = _gpuUndervoltMemoryOffsetMhz,
                 GpuHotspotAlarmEnabled = _gpuHotspotAlarmEnabled,
                 GpuHotspotAlarmThresholdC = _gpuHotspotAlarmThresholdC,
+                HardwareGaugeTelemetry = _hardwareGaugeTelemetry,
                 ShowDesktopIcon = _showDesktopIcon,
                 IsAlwaysOnTop = _isAlwaysOnTop,
                 ShowScrollButtons = _showScrollButtons,
@@ -331,6 +333,24 @@ namespace IconGrid.ViewModels
             _layoutState.ApplyToSettingsState(state);
             _windowStateStore.ApplyToSettingsState(state);
             _settingsPersistence.Save(_config, state);
+        }
+
+        private bool _hardwareGaugeTelemetry = true;
+
+        /// <summary>
+        /// Hardware page presentation: live telemetry as gauges (true) or as the classic metric
+        /// chips (false). Persisted so the page looks the same after a restart.
+        /// </summary>
+        public bool HardwareGaugeTelemetry
+        {
+            get => _hardwareGaugeTelemetry;
+            set
+            {
+                if (SetField(ref _hardwareGaugeTelemetry, value))
+                {
+                    SaveSettingsToConfig();
+                }
+            }
         }
     }
 }

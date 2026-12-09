@@ -446,7 +446,7 @@
                     <Grid VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="32" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0"
@@ -454,18 +454,16 @@
                                    VerticalAlignment="Center"
                                    FontSize="12"
                                    FontWeight="Normal"
-                                   Width="46"
                                    TextAlignment="Left"
                                    Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}"
                                    Margin="0,0,6,0" />
                         <TextBlock x:Name="StateSuffix"
                                    Grid.Column="1"
-                                   Width="32"
                                    VerticalAlignment="Center"
                                    FontSize="12"
                                    FontWeight="Normal"
                                    Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}"
-                                   Margin="0,0,12,0"
+                                   Margin="0,0,10,0"
                                    TextAlignment="Left"
                                    Text="{Binding DataContext.ToggleStateOffText, RelativeSource={RelativeSource AncestorType=Window}}" />
                         <Border x:Name="Track"

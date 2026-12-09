@@ -24,6 +24,13 @@ public sealed class HardwareMonitorSnapshot
     public double? CpuUsagePercent { get; set; }
     public string? CpuClock { get; set; }
     public string? CpuVoltage { get; set; }
+
+    /// <summary>CPU package power draw (from the CPU's own power sensors).</summary>
+    public string? CpuPower { get; set; }
+
+    /// <summary>CPU fan speed, read from the motherboard's Super I/O fan channels.</summary>
+    public string? CpuFan { get; set; }
+
     public string? GpuVoltage { get; set; }
     public string? GpuClock { get; set; }
     public string? GpuMemoryClock { get; set; }

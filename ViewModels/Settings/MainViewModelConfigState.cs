@@ -47,6 +47,7 @@ namespace IconGrid.ViewModels.Settings
         public int GpuUndervoltMemoryOffsetMhz { get; init; }
         public bool GpuHotspotAlarmEnabled { get; init; }
         public int GpuHotspotAlarmThresholdC { get; init; } = 100;
+        public bool HardwareGaugeTelemetry { get; init; } = true;
         public bool ShowDesktopIcon { get; init; }
         public bool ShowDevOverlay { get; init; }
         public double IconRowSpacing { get; init; }
@@ -141,6 +142,7 @@ namespace IconGrid.ViewModels.Settings
                 GpuUndervoltMemoryOffsetMhz = config.GpuUndervoltMemoryOffsetMhz,
                 GpuHotspotAlarmEnabled = config.GpuHotspotAlarmEnabled,
                 GpuHotspotAlarmThresholdC = config.GpuHotspotAlarmThresholdC,
+                HardwareGaugeTelemetry = config.HardwareGaugeTelemetry,
                 ShowDesktopIcon = config.ShowDesktopIcon,
                 ShowDevOverlay = config.ShowDevOverlay,
                 IconRowSpacing = NormalizeRange(config.IconRowSpacing, -50, 50, 0),

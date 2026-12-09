@@ -112,6 +112,8 @@ namespace IconGrid.Helpers
         private double _cpuUsagePercent;
         private string _cpuClock = "--";
         private string _cpuVoltage = "--";
+        private string _cpuPower = "--";
+        private string _cpuFan = "--";
         private string _gpuClock = "--";
         private string _gpuMemoryClock = "--";
         private string _gpuMemoryUsage = "--";
@@ -171,6 +173,8 @@ namespace IconGrid.Helpers
         public double CpuUsagePercent { get => _cpuUsagePercent; private set { _cpuUsagePercent = value; OnPropertyChanged(); } }
         public string CpuClock { get => _cpuClock; private set { _cpuClock = value; OnPropertyChanged(); } }
         public string CpuVoltage { get => _cpuVoltage; private set { _cpuVoltage = value; OnPropertyChanged(); } }
+        public string CpuPower { get => _cpuPower; private set { _cpuPower = value; OnPropertyChanged(); } }
+        public string CpuFan { get => _cpuFan; private set { _cpuFan = value; OnPropertyChanged(); } }
         public string GpuClock { get => _gpuClock; private set { _gpuClock = value; OnPropertyChanged(); } }
         public string GpuMemoryClock { get => _gpuMemoryClock; private set { _gpuMemoryClock = value; OnPropertyChanged(); } }
         public string GpuMemoryUsage { get => _gpuMemoryUsage; private set { _gpuMemoryUsage = value; OnPropertyChanged(); } }
@@ -453,6 +457,9 @@ namespace IconGrid.Helpers
                     {
                         CpuVoltage = hardware.CpuVoltage;
                     }
+
+                    if (!string.IsNullOrWhiteSpace(hardware.CpuPower)) CpuPower = hardware.CpuPower;
+                    if (!string.IsNullOrWhiteSpace(hardware.CpuFan)) CpuFan = hardware.CpuFan;
 
                     if (!string.IsNullOrWhiteSpace(hardware.GpuClock))
                     {

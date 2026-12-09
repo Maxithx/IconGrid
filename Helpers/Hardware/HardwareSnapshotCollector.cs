@@ -79,6 +79,8 @@ public sealed class HardwareSnapshotCollector : IDisposable
         var gpuPower = CaptureGpuPower();
         var gpuFan = CaptureGpuFan();
         var cpuVoltage = CaptureCpuVoltage();
+        var cpuPower = CaptureCpuPower();
+        var cpuFan = CaptureCpuFan();
         var gpuVoltage = CaptureGpuVoltage();
         var smoothedCpuUsage = cpuUsage.HasValue ? SmoothCpuUsage(cpuUsage.Value) : (double?)null;
         var displayCpuUsage = smoothedCpuUsage.HasValue ? Math.Clamp(smoothedCpuUsage.Value, 1d, 100d) : (double?)null;
@@ -102,6 +104,8 @@ public sealed class HardwareSnapshotCollector : IDisposable
             GpuPower = gpuPower,
             GpuFan = gpuFan,
             CpuVoltage = cpuVoltage,
+            CpuPower = cpuPower,
+            CpuFan = cpuFan,
             GpuVoltage = gpuVoltage,
             GpuName = _gpuName,
             IsPawnIoAvailable = pawnIoAvailable
@@ -384,6 +388,13 @@ public sealed class HardwareSnapshotCollector : IDisposable
         return 0;
     }
 
+    /// <summary>
+    /// Current CPU clock, averaged over the per-core clock sensors.
+    /// LibreHardwareMonitor's aggregate sensors are not used for this: on Ryzen the "Core Max"
+    /// sensor reports the highest P-state ratio, which sits at the CPU's rated boost (e.g. 4.20 GHz
+    /// for a Ryzen 5 3600) even while every core idles at a few hundred MHz — that made the live
+    /// clock look like a fixed spec value. Averaging the core sensors follows the real clock.
+    /// </summary>
     private string? CaptureCpuClock()
     {
         try
@@ -395,8 +406,23 @@ public sealed class HardwareSnapshotCollector : IDisposable
                     continue;
                 }
 
-                var clockSensor = hardware.Sensors
+                var clocks = hardware.Sensors
                     .Where(sensor => sensor.SensorType == SensorType.Clock && sensor.Value.HasValue)
+                    .Where(sensor => sensor.Value!.Value > 0)
+                    .ToList();
+
+                var coreClocks = clocks
+                    .Where(sensor => IsCoreClockSensor(sensor.Name))
+                    .Select(sensor => sensor.Value!.Value)
+                    .ToList();
+
+                if (coreClocks.Count > 0)
+                {
+                    return FormatClock((float)coreClocks.Average());
+                }
+
+                // No per-core sensors (drivers not loaded / unsupported CPU): best remaining guess.
+                var clockSensor = clocks
                     .OrderByDescending(sensor => GetCpuClockPriority(sensor.Name))
                     .ThenByDescending(sensor => sensor.Value)
                     .FirstOrDefault();
@@ -410,6 +436,10 @@ public sealed class HardwareSnapshotCollector : IDisposable
 
         return null;
     }
+
+    /// <summary>True for one sensor per core ("Core #1", "CPU Core #1"), not the aggregates.</summary>
+    private static bool IsCoreClockSensor(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Contains("Core #", StringComparison.OrdinalIgnoreCase);
 
     private float? CaptureGpuUsage()
     {
@@ -658,6 +688,124 @@ public sealed class HardwareSnapshotCollector : IDisposable
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// CPU package power from the CPU's own power sensors (AMD "Package", Intel "Package").
+    /// Falls back to the aggregate core power when the package sensor is not exposed.
+    /// </summary>
+    private string? CaptureCpuPower()
+    {
+        try
+        {
+            foreach (var hardware in _computer.Hardware)
+            {
+                if (hardware.HardwareType != HardwareType.Cpu)
+                {
+                    continue;
+                }
+
+                var sensor = hardware.Sensors
+                    .Where(sensor => sensor.SensorType == SensorType.Power && sensor.Value.HasValue)
+                    .OrderByDescending(sensor => GetCpuPowerPriority(sensor.Name))
+                    .FirstOrDefault();
+
+                return sensor?.Value is float value && value > 0
+                    ? $"{value:F0} W"
+                    : null;
+            }
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
+    private static int GetCpuPowerPriority(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return 0;
+        }
+
+        if (name.Contains("Package", StringComparison.OrdinalIgnoreCase))
+        {
+            return 3;
+        }
+
+        return name.Contains("Cores", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+    }
+
+    /// <summary>
+    /// CPU fan speed. Fans are wired to the motherboard's Super I/O chip, which LibreHardwareMonitor
+    /// exposes as a sub-hardware of the motherboard (not on the CPU itself). A sensor labelled "CPU"
+    /// is preferred; otherwise the fastest reporting fan channel is used (the CPU cooler is normally
+    /// the one spinning hardest, and a board without channel labels only exposes "Fan #n").
+    /// </summary>
+    private string? CaptureCpuFan()
+    {
+        try
+        {
+            var candidates = new List<(string? Name, float Value)>();
+            foreach (var hardware in _computer.Hardware)
+            {
+                CollectFanSensors(hardware, candidates);
+
+                foreach (var subHardware in hardware.SubHardware)
+                {
+                    CollectFanSensors(subHardware, candidates);
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            var selected = candidates
+                .OrderByDescending(candidate => GetCpuFanPriority(candidate.Name))
+                .ThenByDescending(candidate => candidate.Value)
+                .First();
+
+            return $"{selected.Value:F0} RPM";
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
+    private static void CollectFanSensors(IHardware hardware, List<(string? Name, float Value)> candidates)
+    {
+        if (hardware.HardwareType is not (HardwareType.Motherboard or HardwareType.SuperIO))
+        {
+            return;
+        }
+
+        foreach (var sensor in hardware.Sensors)
+        {
+            if (sensor.SensorType == SensorType.Fan && sensor.Value is float value && value > 0)
+            {
+                candidates.Add((sensor.Name, value));
+            }
+        }
+    }
+
+    private static int GetCpuFanPriority(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return 0;
+        }
+
+        if (name.Contains("CPU", StringComparison.OrdinalIgnoreCase))
+        {
+            return 2;
+        }
+
+        return name.Contains("Pump", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
     }
 
     private double SmoothCpuUsage(double latestValue)
