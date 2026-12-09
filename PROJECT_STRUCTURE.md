@@ -33,8 +33,7 @@ E:\IconGrid-GitHub\
 │
 ├── AGENT.md                           # Entry point for any agent working in the repo
 ├── ARCHITECTURE_RULES.md              # Modularity guardrails, refactor workflow, security checklist
-├── CHAT_STATE.md                      # Tracked short-term memory (current status + session findings)
-├── COLLABORATOR_GUIDE.md              # Guide to the agent memory system (notes/CHAT_STATE/MCP)
+├── CHAT_STATE.md                      # Tracked short-term memory (current state + next steps)
 ├── PROJECT_STRUCTURE.md               # This file
 ├── README.md                          # Feature documentation and user-facing overview
 ├── TODO.md                            # Open work items
@@ -48,6 +47,7 @@ E:\IconGrid-GitHub\
 ├── IconGrid-workspace.code-workspace  # VS Code multi-root workspace file
 ├── nuget.config                       # NuGet source configuration
 ├── deploy-test.cmd                    # Deploy build output to C:\icongrid and start it
+├── check.cmd                          # Project checks (wrapper for tools\mcp-notes-server\src\cli.mjs)
 ├── generated-icon.png                 # Icon source asset used for generated shortcuts
 └── kommandoer.txt                     # Local command scratchpad                          (gitignored)
 ```
@@ -308,7 +308,9 @@ figma-icons\                          # Design-exported icon sources
 tools\                                # Standalone helper projects
 └── mcp-notes-server\                 # Local MCP server "icongrid-notes"
     ├── package.json, package-lock.json, .gitignore, TESTING.md
-    ├── src\index.js                  # Note tools + project checks (run_all_checks etc.)
+    ├── src\index.js                  # MCP plumbing + note tools + run_copy_benchmark
+    ├── src\checks.mjs                # Project checks (architecture/version/localization/security/XAML)
+    ├── src\cli.mjs                   # Same checks without MCP: `node tools\mcp-notes-server\src\cli.mjs`
     ├── test\e2e.mjs                  # End-to-end test
     └── node_modules\                 # (gitignored via nested .gitignore)
 
@@ -316,15 +318,21 @@ certificate\                          # Signing material — never commit
 ├── icongrid-dev.pfx                  # (gitignored)
 └── vs-icongrid.pfx                   # (gitignored)
 
-.local-state\                         # Gitignored agent memory + technical references
-├── project-structure.md              # Local stub pointing to this file
-├── current-focus.md, documentation-plan.md, session-history.md
-├── color-system.md, ui-design-guidelines.md, ui-launcher.md, gaming-overlay.md
-├── fast-copy.md, fps-etw.md, GIT_WORKFLOW.md, ICONGRID_REMOTE_PLAN.md
-├── next-session-*.md                 # Open follow-up notes
+.local-state\                         # Gitignored agent memory (see AGENT.md "Memory layout")
+├── index.md                          # GENERATED overview: title/status/last_verified/tags per note
+├── topics\                           # New durable knowledge notes (front-matter + last_verified)
+│   └── ui-design.md                  # Settings-page design contract (colours, typography, cards)
+├── fps-etw.md, gaming-overlay.md, ui-launcher.md, fast-copy.md   # Legacy topic notes at root
+├── nvml-gpu-limit-notes.md, nvapi-memory-temperature-notes.md, ICONGRID_REMOTE_PLAN.md
+├── sessions\                         # Per-day journal (append-only, ≤300 lines each)
+├── archive\                          # Compressed older sessions + one-off snapshots
 ├── regex-commands-cheatsheet.md      # Verified shell command patterns (read before commands)
-├── sessions\                         # Per-day session logs (2026-08-09 / 11 / 12.md)
+├── session-history.md                # Legacy index for sessions/ (superseded by index.md)
+├── overlay-frame-fix.md, floating-icon-removal.md   # One-off session findings (to fold into sessions/)
 └── PresentMon-reference\             # Upstream PresentMon sources used as ETW reference
+
+> Migration rule: root-level topic notes move to `topics/` **when they are next rewritten**
+> (bump `last_verified` at the same time). No bulk move, so existing references keep working.
 
 .vscode\
 └── tasks.json                        # Build/deploy tasks (launch.json, settings.json are gitignored)

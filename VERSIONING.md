@@ -108,3 +108,24 @@ That signals:
 - the app is usable
 - the project is actively being tested
 - the architecture is still being improved before a stable `1.0.0`
+
+## Branch workflow
+
+Merged from the former `.local-state/GIT_WORKFLOW.md` (2026-12-05). `main` is the stable source of truth.
+
+1. `git checkout main` then `git pull origin main`
+2. `git checkout -b <type>/<short-description>` — types: `fix/`, `feat/`, `docs/`, `refactor/`
+   (e.g. `fix/layout-tooltip-language`, `feat/custom-icon-pack`)
+3. One focused change per branch — one feature, one refactor or one bug cluster. Do not mix a
+   refactor with unrelated docs/assets/bugfixes.
+4. Test it, then `git add` only the intended files and
+   `git commit -m "<type>: <what changed>"` (e.g. `fix: localize floating icon exit menu`)
+5. `git push origin <branch>`, merge into `main`, delete the branch
+
+Commit when a change is coherent, tested and understandable on its own; split into several commits
+when the changes are logically separate. Commit and push always require explicit user approval — see
+`AGENT.md` ("Commit and push rules").
+
+Safety note: deleting a *branch* only removes a git pointer, deleting *files* changes the project
+contents, and deleting the *repository* is a different league altogether.
+

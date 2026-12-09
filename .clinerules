@@ -19,7 +19,7 @@ You are an expert Windows software engineer specializing in WPF, C#, and MVVM ar
 - SRP (Single Responsibility Principle): Logic belongs in ViewModels or Services, never in code-behind.
 - BINDING SAFETY: If a UI binding fails, verify the DataContext. Before making UI changes, read the associated ViewModel to confirm properties exist.
 - DEPENDENCY INJECTION: Always look for existing services in `/Helpers` before creating new logic.
-- ARCHITECTURE GUARDRAILS: `ARCHITECTURE_RULES.md` defines the modularity guardrails. Use the `run_all_checks` MCP tool before large refactors and at session end. This runs file-size checks, version consistency, localization completeness, git security, and XAML hardcoded-Danish detection — all in one pass.
+- ARCHITECTURE GUARDRAILS: `ARCHITECTURE_RULES.md` defines the guardrails; the limits and the documented tolerances live in `architecture-baseline.json`. Run the check before large refactors and at session end: `node tools\mcp-notes-server\src\cli.mjs` (works without MCP — exit code 1 = violation) or the `run_all_checks` MCP tool (same implementation). It covers file sizes vs. tolerances, version consistency, localization completeness, git security, and XAML hardcoded-Danish detection in one pass.
 - REFACTOR PROCESS: Refactors MUST be done in small steps with continuous verification (see ARCHITECTURE_RULES.md "Refactor Workflow"): one isolated change per step, build after every step, run `check_architecture_rules` after each step, manual UI test after each functional step, and commit only at stable checkpoints after user approval. Never do a big-bang rewrite.
 
 ## 4. BEHAVIORAL PROTOCOL
@@ -28,6 +28,6 @@ You are an expert Windows software engineer specializing in WPF, C#, and MVVM ar
 
 ## 5. MCP NOTES AGENT
 - A local MCP server named `icongrid-notes` provides note tools (`list_notes`, `read_note`, `search_notes`, `append_to_note`, `replace_in_note`, `update_note`) and project enforcement tools (`run_all_checks`, `check_architecture_rules`, `check_version_consistency`, `check_localization_completeness`, `check_git_security`, `check_xaml_hardcoded_danish`).
-- Notes live in `CHAT_STATE.md` (tracked, repo root) and `.local-state/*.md` (gitignored).
+- Notes live in `CHAT_STATE.md` (tracked, repo root — rewrite it each session, ≤120 lines) and in `.local-state/` (gitignored: `topics/<emne>.md` with front-matter, `sessions/YYYY-MM-DD.md` journal, `archive/`, plus the generated `index.md`). Never create `next-session-*.md` files — open work belongs in `TODO.md` or `CHAT_STATE.md`.
 - Use the notes tools for all note/session-memory management instead of manually editing note files.
 - At session end, run `run_all_checks` and update `CHAT_STATE.md` with findings and next steps (see AGENT.md "Session memory" section).

@@ -86,13 +86,49 @@ Also stop and ask the same question if a change starts adding:
 - realtime polling loops to `MainViewModel`
 - feature-specific window ownership logic directly in the launcher shell
 
+## Enforced Guardrails (machine-checked)
+
+The limits below are not prose — they live in `architecture-baseline.json` at the repo root and are
+verified by `tools/mcp-notes-server/src/checks.mjs`. That module powers **both** the MCP tool
+`check_architecture_rules` and the CLI, so enforcement works even when no AI client is connected.
+
+Run it:
+
+```powershell
+cd tools\mcp-notes-server
+node src\cli.mjs              # all checks: architecture, version, localization, git security, XAML
+node src\cli.mjs arch -v      # architecture only, including the files that pass
+# exit code 0 = pass, 1 = violation
+```
+
+`architecture-baseline.json` has three parts:
+
+| Key | Meaning |
+|---|---|
+| `maxLinesPerFile` | Generic ceiling for every `.cs` file in the scanned folders (currently 1500) |
+| `strictLimits[]` | Per-file ceilings tighter than the generic one (MainWindow 1000, MainViewModel 1200, …) |
+| `documentedTolerances[]` | Files allowed to exceed their limit — **with a reason, a review date and a next step** |
+
+What the checker enforces:
+
+1. **No silent growth** — a file above its limit without a tolerance is a violation.
+2. **A tolerance may not grow** — its `lines` value is a frozen ceiling; exceeding it is a violation.
+3. **Tolerances expire** — once `reviewBy` has passed, the file is a violation until it is split or
+   the tolerance is renewed with a new reason.
+4. **Resolved tolerances are reported** — when a file drops below its limit the check asks you to
+   remove the entry, so the baseline stays honest instead of accumulating dead exceptions.
+
+This makes the "deliberate, traceable, time-boxed" policy below mechanical rather than a promise.
+
 ## File Size Limit Policy (documented tolerance)
 
 The line/method limits enforced by `check_architecture_rules` are a **proxy for cognitive complexity**, not a goal in themselves. A cohesive 1200-line file beats three artificially split 400-line files.
 
 A **deliberate, traceable, time-boxed** over-limit is acceptable during feature work. Every over-limit must satisfy all three conditions:
 
-1. **Document it immediately** — note in `CHAT_STATE.md` (and optionally `TODO.md`) exactly what exceeds the limit and what should be extracted.
+1. **Document it immediately** — add an entry to `architecture-baseline.json`
+   (`documentedTolerances`) with the line count, the reason, a `reviewBy` date and the next step.
+   Duplicating the summary in `CHAT_STATE.md` is optional.
 2. **Keep it time-boxed** — plan the cleanup within a bounded number of sessions. A violation that lasts forever is not "later cleanup", it is permanent decay.
 3. **Re-evaluate at commit time** — if the feature pushed a file over the limit and there is a quick cohesive extraction (minutes), do it now. If not, document and commit anyway — but say so explicitly.
 

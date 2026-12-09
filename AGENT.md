@@ -87,20 +87,31 @@ Before making changes, read these files in this order:
   ```
   (Replace the `args`/`env` paths if the repo lives at a different location.)
 - Keep the server in sync with the repo: any change to `tools/mcp-notes-server/` is versioned with git like normal code.
-- Notes live in a two-part memory structure:
-  - `CHAT_STATE.md` (tracked, repo root) — **short-term memory** (~30 lines). Contains Current date, Current status, Architecture status, Working tree status, and Good next steps. This is the ONLY file a new AI needs to read to get started. Search with note name `CHAT_STATE`.
-  - `.local-state/session-history.md` (gitignored) — **long-term memory index**. Links to per-date session files in `sessions/`. Search with plain name `session-history`.
-  - `.local-state/sessions/*.md` (gitignored) — **per-date session logs**. Max ~500 lines each. Split into a new file when approaching 500 lines. Named `YYYY-MM-DD.md`. The index file must be updated when a new session file is created.
-  - `.local-state/*.md` (gitignored) — topic-specific memory (e.g. `fps-etw`, `ui-launcher`, `gaming-overlay`). Use plain names like `fps-etw` or `ui-launcher`.
+- Memory layout (consolidated 2026-12-05 — the old `COLLABORATOR_GUIDE.md`,
+  `documentation-plan.md`, `GIT_WORKFLOW.md`, `color-system.md`, `ui-design-guidelines.md` and the
+  `next-session-*.md` pattern are retired; backups in `_backups/md-consolidation-2026-12-05/`):
+  - `CHAT_STATE.md` (tracked, repo root) — **short-term memory**, hard budget **≤120 lines**:
+    current date, current status, architecture status (machine-verified numbers only), working tree,
+    good next steps. **Rewrite it every session; never append history to it.** This is the only file
+    a new AI must read to get started. Search with note name `CHAT_STATE`.
+  - `.local-state/topics/<topic>.md` (gitignored) — durable knowledge per area (`fps-etw`,
+    `ui-launcher`, `gaming-overlay`, `fast-copy`, `ui-design`, …). **Rewrite, do not append.** Must
+    start with front-matter: `title`, `owner`, `status` (active|stale|archive), `last_verified`,
+    `tags`. A topic not verified for ~60 days is marked `stale`.
+  - `.local-state/sessions/YYYY-MM-DD.md` (gitignored) — append-only journal for one day, ≤300 lines.
+    Do **not** create `next-session-*.md` files: open work belongs in `TODO.md` or `CHAT_STATE.md`.
+  - `.local-state/archive/` (gitignored) — compressed older sessions and one-off snapshots.
+  - `.local-state/index.md` (gitignored) — generated one-line-per-note index (title · status ·
+    last_verified · tags), so the agent can open the one file it needs instead of reading everything.
 - Use `search_notes` to search across ALL notes at once — it covers both `CHAT_STATE.md` and all `.local-state/**` files.
 - Use `update_note` for structured updates (append under a heading, or replace exact text) instead of manually editing note files with `write_to_file`/`replace_in_file`.
 - Run `check_architecture_rules` before starting any large refactor and at the end of each session. Treat VIOLATION findings as required cleanup backlog; do not ignore new violations introduced by an edit.
 - Versioning: the app version lives in `AssemblyInfo.cs` (`AssemblyInformationalVersion` is the canonical SemVer, e.g. `0.7.0-beta.1`). Run `check_version_consistency` after any version bump. When a milestone is completed, propose a version bump and sync `README.md` ("Current version") together with `AssemblyInfo.cs`.
 - End-of-session ritual (MANDATORY when a session concludes, or when the user says "session slut"/"opdater noter"/equivalent):
-  1. `read_note CHAT_STATE`
-  2. Append/update the relevant sections with findings from this session under `## Session findings (YYYY-MM-DD)` or the existing date-specific section.
-  3. Update `Good next steps` to reflect what remains.
-  4. If a `.local-state` technical reference changed materially (e.g. `fps-etw.md`), update it too.
+  1. Run `node tools\mcp-notes-server\src\cli.mjs` — machine-verified architecture/version/localization status (never copy those numbers by hand).
+  2. **Rewrite** `CHAT_STATE.md` (≤120 lines): what is true now, what is open, next steps. History goes to `.local-state/sessions/YYYY-MM-DD.md`, never into CHAT_STATE.
+  3. Update the affected `.local-state/topics/<topic>.md` (rewrite + bump `last_verified`).
+  4. Regenerate `.local-state/index.md` when notes were added or removed.
   5. Commit `CHAT_STATE.md` only if the user explicitly approves a commit.
 - Do not store chat history as the source of truth; treat `CHAT_STATE.md` + `.local-state` as the persistent memory.
 
@@ -122,7 +133,17 @@ Every settings page or UI component that displays user-facing text MUST support 
 
 ## Architecture rules
 
-`ARCHITECTURE_RULES.md` defines all modularity guardrails (file size limits, refactor workflow, feature placement rules, security checklist). Read it before any large refactor. Run `check_architecture_rules` after each step. The `.clinerules` file at the repo root enforces the same rules for the agent's runtime behavior.
+`ARCHITECTURE_RULES.md` defines all modularity guardrails (file size limits, refactor workflow, feature placement rules, security checklist). Read it before any large refactor.
+
+**Run the machine check (works without MCP):**
+
+```powershell
+cd tools\mcp-notes-server
+node src\cli.mjs          # all checks; exit code 1 on violation
+node src\cli.mjs arch -v  # architecture only, incl. files that pass
+```
+
+The limits and the documented tolerances live in `architecture-baseline.json` (repo root) — that file is the single source of truth, and `tools/mcp-notes-server/src/checks.mjs` is the single implementation. The MCP tool `check_architecture_rules` and `run_all_checks` call the same module, so MCP and CLI can never disagree. If a file must exceed its limit, add a `documentedTolerances` entry (reason + `reviewBy` + next step) instead of leaving it undocumented. The `.clinerules` file at the repo root enforces the runtime behavior rules for the agent.
 
 ## Current focus
 

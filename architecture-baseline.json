@@ -1,0 +1,56 @@
+{
+  "$comment": "Machine-checked architecture guardrails for IconGrid. Read by tools/mcp-notes-server/src/checks.mjs (MCP tool check_architecture_rules + CLI). Rules: see ARCHITECTURE_RULES.md section 'Enforced Guardrails'. Run the check with: node tools/mcp-notes-server/src/cli.mjs",
+  "maxLinesPerFile": 1500,
+  "scannedFolders": ["ViewModels", "Views", "Helpers", "Controls", "Models"],
+  "ignoreSegments": ["bin", "obj", ".git", ".local-state", "node_modules", "publish", "_backups"],
+  "strictLimits": [
+    {
+      "file": "Views/Launcher/MainWindow.xaml.cs",
+      "maxLines": 1000,
+      "label": "MainWindow code-behind - shell coordination only, no feature UI/state"
+    },
+    {
+      "file": "ViewModels/MainViewModel.cs",
+      "maxLines": 1200,
+      "label": "MainViewModel - composition root, not a feature dump"
+    },
+    {
+      "file": "Helpers/Hardware/HardwareMonitorAgent.cs",
+      "maxLines": 1500,
+      "label": "HardwareMonitorAgent - background worker, keep focused"
+    },
+    {
+      "file": "Helpers/Launcher/SystemMonitor.cs",
+      "maxLines": 1000,
+      "label": "SystemMonitor - launcher-side monitor"
+    },
+    {
+      "file": "Views/Settings/Pages/SkinStudioPage.xaml.cs",
+      "maxLines": 1200,
+      "label": "Skin Studio page - extract controls (canvas/viewport) instead of growing the page"
+    }
+  ],
+  "documentedTolerances": [
+    {
+      "file": "ViewModels/MainViewModel.cs",
+      "lines": 2170,
+      "reason": "Partial-class split (Localization/Overlay/Settings) already removed the cheap wins; the remainder is legacy launcher/settings plumbing that needs dedicated state classes.",
+      "reviewBy": "2026-12-31",
+      "nextStep": "Move remaining overlay/settings property blocks into focused state classes under ViewModels/Settings/."
+    },
+    {
+      "file": "Helpers/Launcher/SystemMonitor.cs",
+      "lines": 1321,
+      "reason": "FPS display state and network/hardware polling still live in one class.",
+      "reviewBy": "2026-12-31",
+      "nextStep": "Split FPS display state from polling (Helpers/Launcher/FpsDisplayState.cs)."
+    },
+    {
+      "file": "Views/Settings/Pages/SkinStudioPage.xaml.cs",
+      "lines": 1703,
+      "reason": "Skin Studio canvas/zoom work is in flight; the page still owns drag, drop and the canvas viewport.",
+      "reviewBy": "2026-12-31",
+      "nextStep": "Extract the canvas + zoom viewport into Controls/Common/SkinStudioCanvasViewport."
+    }
+  ]
+}

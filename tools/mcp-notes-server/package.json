@@ -6,7 +6,9 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node test/e2e.mjs"
+    "test": "node test/e2e.mjs",
+    "check": "node src/cli.mjs",
+    "check:arch": "node src/cli.mjs arch --verbose"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.0"

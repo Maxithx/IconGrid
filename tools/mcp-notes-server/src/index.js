@@ -9,20 +9,16 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createChecks, fileExists } from './checks.mjs';
 
 // Root of the IconGrid workspace where notes live.
 const WORKSPACE_ROOT = process.env.ICONGRID_WORKSPACE ?? 'E:\\IconGrid-GitHub';
 const CHAT_STATE_PATH = path.join(WORKSPACE_ROOT, 'CHAT_STATE.md');
 const LOCAL_STATE_DIR = path.join(WORKSPACE_ROOT, '.local-state');
 
-async function fileExists(filePath) {
-  try {
-    const stat = await fs.stat(filePath);
-    return stat.isFile();
-  } catch {
-    return false;
-  }
-}
+// Project checks live in checks.mjs and are shared with cli.mjs, so the MCP tools and the
+// CLI cannot drift apart. Run them without an MCP client: node src/cli.mjs
+const checks = createChecks(WORKSPACE_ROOT);
 
 function resolveNotePath(name) {
   const trimmed = (name ?? '').trim();
@@ -125,335 +121,6 @@ function buildUpdateArgsError(args) {
     return 'find is required when operation=replace';
   }
   return 'Invalid update_note arguments';
-}
-
-// ---- Architecture rules check ----
-
-// Thresholds derived from ARCHITECTURE_RULES.md intent:
-// - MainWindow should stay small (shell only)
-// - MainViewModel should stay a composition root, not a feature dump
-// - Generic guard: no single file should grow beyond 1500 lines
-const ARCH_CHECKS = [
-  {
-    file: 'Views/Launcher/MainWindow.xaml.cs',
-    maxLines: 1000,
-    label: 'MainWindow code-behind (ARCHITECTURE_RULES.md: MainWindow Rules)',
-  },
-  {
-    file: 'ViewModels/MainViewModel.cs',
-    maxLines: 1200,
-    label: 'MainViewModel (ARCHITECTURE_RULES.md: MainViewModel Rules)',
-  },
-  {
-    file: 'Helpers/Hardware/HardwareMonitorAgent.cs',
-    maxLines: 1500,
-    label: 'HardwareMonitorAgent (background worker, keep focused)',
-  },
-  {
-    file: 'Helpers/Launcher/SystemMonitor.cs',
-    maxLines: 1000,
-    label: 'SystemMonitor (launcher-side monitor)',
-  },
-];
-
-// Count method-like declarations in a C# file (rough heuristic).
-function countMethods(text) {
-  const lines = text.split(/\r?\n/);
-  let count = 0;
-  for (const line of lines) {
-    const trimmed = line.trim();
-    // Skip comments, properties, control flow, field declarations.
-    if (
-      trimmed.startsWith('//') ||
-      trimmed.startsWith('/*') ||
-      trimmed.startsWith('*') ||
-      trimmed.startsWith('///') ||
-      trimmed.startsWith('#') ||
-      trimmed.startsWith('public class') ||
-      trimmed.startsWith('internal class') ||
-      trimmed.startsWith('private class') ||
-      trimmed.startsWith('public partial class') ||
-      trimmed.startsWith('internal partial class') ||
-      trimmed.startsWith('private partial class')
-    ) {
-      continue;
-    }
-    // Heuristic: a line ending with ")" on a method-like signature, or
-    // a line starting with access modifier + return type + name + "(".
-    const methodLike = /(?:public|private|protected|internal)\s+(?:static\s+|async\s+|virtual\s+|override\s+|sealed\s+|readonly\s+|partial\s+)*(?:[A-Za-z_][A-Za-z0-9_<>,.?\[\]\s]*)\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(
-      trimmed
-    );
-    // Exclude properties and constructors-ish lines that end with "=>" (expression-bodied property).
-    const isExpressionProperty = /\s*=>\s*/.test(trimmed) && !/\(\)\s*=>/.test(trimmed);
-    if (methodLike && !isExpressionProperty) {
-      count++;
-    }
-  }
-  return count;
-}
-
-async function architectureReport(includeOk = false) {
-  const results = [];
-  for (const check of ARCH_CHECKS) {
-    const fullPath = path.join(WORKSPACE_ROOT, check.file);
-    if (!(await fileExists(fullPath))) {
-      results.push({
-        file: check.file,
-        status: 'missing',
-        lines: null,
-        limit: check.maxLines,
-      });
-      continue;
-    }
-    const text = await fs.readFile(fullPath, 'utf8');
-    const lineCount = text.split(/\r?\n/).length;
-    const methodCount = countMethods(text);
-    const limit = check.maxLines;
-    const status = lineCount > limit ? 'violation' : 'ok';
-    results.push({
-      file: check.file,
-      status,
-      lines: lineCount,
-      limit,
-      methods: methodCount,
-    });
-  }
-
-  const lines = [];
-  const violations = results.filter((r) => r.status === 'violation');
-  for (const r of results) {
-    if (r.status === 'missing') {
-      lines.push(`? ${r.file} (missing)`);
-      continue;
-    }
-    if (r.status === 'ok' && !includeOk) {
-      continue;
-    }
-    const marker = r.status === 'violation' ? 'VIOLATION' : 'ok';
-    lines.push(
-      `${marker} ${r.file}: ${r.lines} lines (limit ${r.limit}) | ~${r.methods} methods`
-    );
-  }
-
-  if (violations.length === 0) {
-    lines.push('All checked files are within ARCHITECTURE_RULES.md limits.');
-  } else {
-    lines.push('');
-    lines.push('Suggested follow-ups:');
-    for (const v of violations) {
-      const suggestions = {
-        'Views/Launcher/MainWindow.xaml.cs':
-          'Move layout-engine methods (BuildSlots, MatchWindowsToSlots, ArrangeWindowsFromPreset) to Helpers/Launcher/WindowLayoutEngine.cs.',
-        'ViewModels/MainViewModel.cs':
-          'Extract UI/layout measurement state into a dedicated LauncherLayoutState-like class.',
-        'Helpers/Hardware/HardwareMonitorAgent.cs':
-          'Keep this worker focused on orchestration; move normalization helpers to a separate class if it grows further.',
-        'Helpers/Launcher/SystemMonitor.cs':
-          'Consider splitting FPS display state from network/hardware polling.',
-      };
-      lines.push(`- ${v.file}: ${suggestions[v.file] ?? 'Review and split into a focused class.'}`);
-    }
-  }
-
-  return lines.join('\n');
-}
-
-// ---- Localization completeness check ----
-// Verifies that ALL keys in the "en" dictionary also exist in "da" (and vice versa).
-
-async function localizationReport() {
-  const fullPath = path.join(WORKSPACE_ROOT, 'Helpers', 'Settings', 'LocalizationHelper.cs');
-  if (!(await fileExists(fullPath))) {
-    return 'LocalizationHelper.cs not found.';
-  }
-
-  const text = await fs.readFile(fullPath, 'utf8');
-  const enStart = text.indexOf('["en"] = new()');
-  const daStart = text.indexOf('["da"] = new()');
-  if (enStart === -1 || daStart === -1) {
-    return 'Could not locate "en" or "da" dictionary blocks in LocalizationHelper.cs.';
-  }
-
-  const enBlock = text.slice(enStart, daStart);
-  const daBlock = text.slice(daStart);
-
-  const keyPattern = /\["([^"]+)"\]\s*=/g;
-  const enKeys = new Set();
-  const daKeys = new Set();
-  let match;
-  while ((match = keyPattern.exec(enBlock)) !== null) {
-    enKeys.add(match[1]);
-  }
-  while ((match = keyPattern.exec(daBlock)) !== null) {
-    daKeys.add(match[1]);
-  }
-
-  const missingInDa = [...enKeys].filter((k) => !daKeys.has(k) && k !== 'en' && k !== 'da');
-  const missingInEn = [...daKeys].filter((k) => !enKeys.has(k) && k !== 'en' && k !== 'da');
-
-  const lines = [];
-  lines.push(`en keys: ${enKeys.size} | da keys: ${daKeys.size}`);
-  if (missingInDa.length === 0 && missingInEn.length === 0) {
-    lines.push('All localization keys are synchronized between en and da.');
-  } else {
-    if (missingInDa.length > 0) {
-      lines.push(`Keys in en but MISSING in da (${missingInDa.length}): ${missingInDa.join(', ')}`);
-    }
-    if (missingInEn.length > 0) {
-      lines.push(`Keys in da but MISSING in en (${missingInEn.length}): ${missingInEn.join(', ')}`);
-    }
-  }
-  return lines.join('\n');
-}
-
-// ---- Git security check ----
-// Scans tracked files for secrets (.pfx, .key, .pem, .env).
-
-async function gitSecurityReport() {
-  const { exec } = await import('node:child_process');
-  return new Promise((resolve) => {
-    exec('git ls-files', { cwd: WORKSPACE_ROOT }, (err, stdout) => {
-      if (err) {
-        resolve(`Git security check failed: ${err.message}`);
-        return;
-      }
-      const files = stdout.split(/\r?\n/).filter(Boolean);
-      const dangerous = files.filter((f) =>
-        /\.(pfx|key|pem)$/i.test(f) || /\.env(\..*)?$/i.test(f)
-      );
-      if (dangerous.length === 0) {
-        resolve('No staged secrets found (pfx/key/pem/env).');
-      } else {
-        resolve(
-          `DANGER — staged secrets found (${dangerous.length}):\n${dangerous.join('\n')}\nRemove these files from git tracking immediately.`
-        );
-      }
-    });
-  });
-}
-
-// ---- XAML hardcoded Danish check ----
-// Scans XAML files for hardcoded Danish text (Text="...æøå...") not using localization bindings.
-
-async function xamlDanishReport() {
-  const xamlDirs = ['Views', 'Controls'];
-  const results = [];
-
-  async function scanDir(dirPath) {
-    const fullDir = path.join(WORKSPACE_ROOT, dirPath);
-    try {
-      const entries = await fs.readdir(fullDir, { withFileTypes: true, recursive: true });
-      for (const entry of entries) {
-        if (entry.isFile() && entry.name.toLowerCase().endsWith('.xaml')) {
-          const filePath = path.join(entry.parentPath || fullDir, entry.name);
-          const text = await fs.readFile(filePath, 'utf8');
-          const lines = text.split(/\r?\n/);
-          for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            const danishMatch = line.match(/Text="([^"]*[æøåÆØÅ][^"]*)"/);
-            if (danishMatch && !line.includes('{Binding')) {
-              results.push(`${path.relative(WORKSPACE_ROOT, filePath)}:${i + 1}: ${line.trim()}`);
-            }
-          }
-        }
-      }
-    } catch {
-      // Directory may not exist — skip.
-    }
-  }
-
-  for (const dir of xamlDirs) {
-    await scanDir(dir);
-  }
-
-  if (results.length === 0) {
-    return 'No hardcoded Danish text found in XAML files.';
-  }
-  return `Hardcoded Danish text in XAML (${results.length} lines) — replace with localized bindings:\n${results.join('\n')}`;
-}
-
-// ---- Run all checks ----
-// Runs architecture, version, localization, git security, and XAML Danish checks at once.
-
-async function runAllChecks() {
-  const results = [];
-
-  results.push('=== Architecture rules ===');
-  results.push(await architectureReport(false));
-  results.push('');
-  results.push('=== Version consistency ===');
-  results.push(await versionReport());
-  results.push('');
-  results.push('=== Localization completeness ===');
-  results.push(await localizationReport());
-  results.push('');
-  results.push('=== Git security ===');
-  results.push(await gitSecurityReport());
-  results.push('');
-  results.push('=== XAML hardcoded Danish ===');
-  results.push(await xamlDanishReport());
-
-  return results.join('\n');
-}
-
-// ---- Version consistency check ----
-// Reads the app version from AssemblyInfo.cs and README.md and reports mismatches.
-const VERSION_FILES = [
-  {
-    path: 'AssemblyInfo.cs',
-    label: 'AssemblyInfo.cs',
-    pattern: /AssemblyInformationalVersion\("([^"]+)"\)/,
-  },
-  {
-    path: 'README.md',
-    label: 'README.md',
-    pattern: /Current version:\s*`([^`]+)`/,
-  },
-];
-
-async function versionReport(includeOk = false) {
-  const results = [];
-  for (const f of VERSION_FILES) {
-    const fullPath = path.join(WORKSPACE_ROOT, f.path);
-    if (!(await fileExists(fullPath))) {
-      results.push({ label: f.label, status: 'missing', version: null });
-      continue;
-    }
-    const text = await fs.readFile(fullPath, 'utf8');
-    const match = text.match(f.pattern);
-    results.push({
-      label: f.label,
-      status: match ? 'ok' : 'no-version-found',
-      version: match ? match[1] : null,
-    });
-  }
-
-  const versions = results
-    .filter((r) => r.version)
-    .map((r) => ({ label: r.label, version: r.version }));
-  const distinct = [...new Set(versions.map((v) => v.version))];
-
-  const lines = [];
-  for (const r of results) {
-    if (r.status === 'missing') {
-      lines.push(`? ${r.label} (missing)`);
-      continue;
-    }
-    if (r.status === 'no-version-found') {
-      lines.push(`WARN ${r.label}: version string not found`);
-      continue;
-    }
-    lines.push(`ok ${r.label}: ${r.version}`);
-  }
-
-  if (distinct.length <= 1 && results.every((r) => r.status !== 'no-version-found')) {
-    lines.push('Version is consistent across all checked files.');
-  } else {
-    lines.push('');
-    lines.push('Version mismatch or missing version string! Fix before release.');
-  }
-
-  return lines.join('\n');
 }
 
 async function appendToSection(text, heading, content) {
@@ -845,35 +512,35 @@ class NotesServer {
 
         case 'check_architecture_rules': {
           const includeOk = args?.includeOk === true;
-          const report = await architectureReport(includeOk);
+          const report = await checks.architectureReport(includeOk);
           return {
             content: [{ type: 'text', text: report }],
           };
         }
 
         case 'check_version_consistency': {
-          const report = await versionReport();
+          const report = await checks.versionReport();
           return {
             content: [{ type: 'text', text: report }],
           };
         }
 
         case 'check_localization_completeness': {
-          const report = await localizationReport();
+          const report = await checks.localizationReport();
           return {
             content: [{ type: 'text', text: report }],
           };
         }
 
         case 'check_git_security': {
-          const report = await gitSecurityReport();
+          const report = await checks.gitSecurityReport();
           return {
             content: [{ type: 'text', text: report }],
           };
         }
 
         case 'check_xaml_hardcoded_danish': {
-          const report = await xamlDanishReport();
+          const report = await checks.xamlDanishReport();
           return {
             content: [{ type: 'text', text: report }],
           };
@@ -945,7 +612,7 @@ class NotesServer {
         }
 
         case 'run_all_checks': {
-          const report = await runAllChecks();
+          const report = await checks.runAllChecks();
           return {
             content: [{ type: 'text', text: report }],
           };
