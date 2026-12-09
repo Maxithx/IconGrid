@@ -8,6 +8,14 @@ namespace IconGrid.ViewModels
 {
     public partial class MainViewModel
     {
+        private ResourceMonitorViewModel? _resourceMonitor;
+
+        /// <summary>
+        /// Page-local view model for the Resources page (disk &amp; network monitor).
+        /// Created lazily; its polling only runs while the page is visible.
+        /// </summary>
+        public ResourceMonitorViewModel ResourceMonitor => _resourceMonitor ??= new ResourceMonitorViewModel(this);
+
         private void ApplyConfig(ConfigModel config)
         {
             var state = MainViewModelConfigState.FromConfig(config);

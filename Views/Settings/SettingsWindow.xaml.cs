@@ -273,6 +273,12 @@ namespace IconGrid.Views
             ShowPage(new CleanupPage(), CleanupNavButton);
         }
 
+        private void ResourceMonitorNavButton_Click(object sender, RoutedEventArgs e)
+        {
+            SetHardwareSubmenuOpen(false);
+            ShowPage(new ResourceMonitorPage(), ResourceMonitorNavButton);
+        }
+
         private void GamingOverlayNavButton_Click(object sender, RoutedEventArgs e)
         {
             SetHardwareSubmenuOpen(false);

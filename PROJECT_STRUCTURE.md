@@ -162,6 +162,13 @@ Helpers\
         ├── AtaDriveReader.cs             # ATA CHECK POWER MODE + IDENTIFY word 217
         ├── DiskActivityReader.cs         # Live I/O via Win32_PerfFormattedData
         └── DiskStatusCollector.cs        # Cadence orchestration + SMART cache
+├── Monitoring\                       # Resources page data sources (read-only, no elevation)
+│   ├── ProcessDiskActivityReader.cs  # Per-process disk B/sec (Win32_PerfFormattedData_PerfProc_Process)
+│   ├── LogicalDiskActivityReader.cs  # Per-volume queue/throughput (…PerfDisk_LogicalDisk)
+│   ├── TcpConnectionReader.cs        # Active TCP connections + owning PID (GetExtendedTcpTable)
+│   ├── ProcessIoReader.cs            # Cumulative per-process write bytes (GetProcessIoCounters)
+│   ├── DiskWriteTotalsTracker.cs     # Accumulated per-program writes over time (persisted JSON)
+│   └── ProcessLookup.cs              # PID → name/path cache
 ├── Launcher\                         # Launcher runtime behaviour (window/state/telemetry)
 │   ├── DevOverlayController.cs           LayoutMenuController.cs
 │   ├── DisplayResolutionService.cs       MonitorPollingController.cs
@@ -242,6 +249,7 @@ ViewModels\
 │   ├── LauncherThemeState.cs             # Theme state (light/dark, brushes)
 │   └── WindowStateStore.cs               # Saved window positions (launcher/settings/overlay)
 └── Settings\                         # Config state + persistence
+    ├── ResourceMonitorViewModel.cs     # Resources page: disk/network monitor rows, filters, 1.5s polling
     ├── MainViewModelConfigState.cs       # Config → observable state mapping (+ normalization)
     ├── MainViewModelSettingsPersistence.cs # Save mapping to config.json
     └── MainViewModelSettingsState.cs     # Editable settings state
@@ -270,6 +278,7 @@ Views\
         ├── GenvejsIkonerPage.xaml (.cs)     # Grid/carousel icon settings
         ├── LayoutPage.xaml (.cs)            # Layout presets and saved layouts
         ├── HardwarePage.xaml (.cs)          # CPU/GPU/RAM/motherboard diagnostics
+        ├── ResourceMonitorPage.xaml (.cs)   # Read-only disk + network activity (Resource Monitor style)
         ├── SkinStudioPage.xaml (.cs)        # Overlay skin editor (colours/fonts/radius + image palette)
         ├── MonitorRowLayoutSection.xaml (.cs) # Monitor row gaps/dividers, overlay height, ping target (embedded in Home)
         ├── GamingOverlayPage.xaml (.cs)     # Overlay scale, position, transparency, FPS setup

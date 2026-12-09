@@ -7,6 +7,30 @@
 2026-12-09
 
 ## Current status
+- ✅ **Ny side: Ressourcer (disk + netværk, Resource Monitor-stil)** — read-only live-overvågning.
+  Per-proces disk læs/skriv (WMI `Win32_PerfFormattedData_PerfProc_Process`), per-drev kø/gennemstrømning
+  (`Win32_PerfFormattedData_PerfDisk_LogicalDisk`) og aktive TCP-forbindelser + ejer-PID (`GetExtendedTcpTable`).
+  Søgefilter pr. tabel (`ICollectionView`), live-sortering, 1,5 s polling kun mens siden er synlig. Nye filer under
+  `Helpers/Monitoring/` + `ViewModels/Settings/ResourceMonitorViewModel.cs` + `Views/Settings/Pages/ResourceMonitorPage.xaml(.cs)`.
+  Sidebar-punkt **`Ressourcer`** (Segoe MDL2-glyph E9D9) med **faner Disk / Netværk** i toppen + 32 lokaliseringsnøgler (626/626 en/da).
+  Siden er nu et fuldhøjde-Grid med **trækbare dividere** (`GridSplitter`) mellem panelerne, og hvert panel kan **foldes
+  sammen/ud** via en chevron i panel-hovedet (sammenklappet panel krymper til titlen og giver pladsen til det andet; pane-højderne
+  styres i page code-behind). Fast panelhøjde + intern scroll, så sektionerne ikke hopper med antallet af processer (som resmon). Build 0/0, arkitektur PASS.
+  Deployet 07:06 (DLL 2 320 896 B) — fold-knapperne fik en `_isReady`-guard, fordi `IsChecked="True"` udløser
+  `Checked` under XAML-load og gav en `NullReferenceException` i `ApplyPaneState` (navngivne elementer endnu ikke wired).
+  **Mangler:** per-proces netværks-*hastighed* (B/sek) kræver ETW Kernel-Network
+  (næste fase) — TCP-listen viser forbindelser + fjernværter, ikke bytes.
+- ✅ **"Skriver mest over tid" (Disk-fanen):** tredje sammenklappelige panel med pr. program **Skrevet i alt · Denne session · Sidst set**.
+  Kumulativ `GetProcessIoCounters`-delta pr. PID akkumuleres pr. exe og **persisteres** i `%APPDATA%\IconGrid\disk-write-totals.json`
+  (flush ~30 s + ved Stop), så totaler overlever genstart og inkluderer lukkede programmer. Noten er flyttet ind i indholdet, så alle
+  foldede panel-hoveder er én linje = samme højde; **Nulstil historik** er nu en rigtig accent-knap nederst i sektionen. 632/632 en/da.
+  Deployet 07:39 (DLL 2 338 304 B) — dividerne bruger Skin Studio-grebet; ny **"Spids"/"Peak" (max B/s)**-kolonne, og
+  statuslabel rettet fra "disk-I/O" til **"I/O"** (tælleren er al proces-I/O, inkl. netværk/pipes). 
+  Forbehold: måles kun mens IconGrid kører, og tal = al I/O (alle drev), ikke kun SSD. **Næste fase:** per-fil ETW (Kernel-File).
+- ✅ **Live-tabellerne "hopper" ikke længere (resmon-adfærd):** stabil rækkefølge (ingen live-sortering pr. tick) og **10 s grace**,
+  så en proces der bliver stille bliver stående med 0 B/s et stykke tid og først derefter fjernes. Gælder både Disk- og
+  Netværk-fanens proces-tabeller. Desuden 8 px højre-luft på tabelindhold + headere, så scrollbars ikke rører teksten.
+  Deployet 07:53 (DLL 2 339 840 B).
 - ✅ **Canvas-zoom på Skin Studio (0.7.0-beta.7)** — 50–300 % i trin på 25 %
   (10 % pr. mushjul): `−` / `<pct> %` (klik = 100 %) / `+` i canvas-toolbaren, **3 punkter i Vis-menuen**
   (Zoom ind · Zoom ud · Faktisk størrelse), **musehjulet zoomer direkte** over arbejdsområdet
@@ -85,12 +109,10 @@
 - Lokalisering **594 en / 594 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
 
 ## Working tree
-- **Committet + pushet:** `a0ffdca` *Skin Studio: canvas zoom + extract the canvas viewport control*
-  (9 filer, +1052/−743) — pre-commit hook = PASS, `main` = `origin/main`.
-- **Ikke committet** (venter på godkendelse): Hardware-siden (chip-luft, CPU Effekt/Blæser, live clock,
-  gauge-rækker + pills + visningsskift), `TelemetryGauge.xaml(.cs)`, `FormattedNumberToDoubleConverter`,
-  `SystemMonitor`, `HardwareSnapshotCollector`, `HardwareMonitorSnapshot`, `ConfigModel` +
-  settings-state/persistence, lokalisering, `architecture-baseline.json` og denne `CHAT_STATE.md`.
+- **Committet + pushet:** `236c1bb` *Hardware: gauge telemetry for CPU and GPU with a display switch*
+  (18 filer, +904/−43) — pre-commit hook = PASS, `main` = `origin/main`.
+  Forrige: `a0ffdca` (Skin Studio zoom + canvas viewport).
+- Kun denne `CHAT_STATE.md`-opdatering står lokalt bagefter (ikke committet).
 
 ## Good next steps
 1. **Bruger-test af zoom** i Skin Studio: mushjul (zoomer nu uden Ctrl), `−`/`%`/`+`, Ctrl+0 og

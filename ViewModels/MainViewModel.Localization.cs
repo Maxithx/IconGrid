@@ -416,6 +416,7 @@ namespace IconGrid.ViewModels
         public string LayoutPreviewTipText => _localizationState.Get(Language, "LayoutPreviewTip");
         public string HardwareNavTitleText => _localizationState.Get(Language, "HardwareNavTitle");
         public string CleanupNavTitleText => _localizationState.Get(Language, "CleanupNavTitle");
+        public string ResourceMonitorNavTitleText => _localizationState.Get(Language, "ResourceMonitorNavTitle");
         public string HardwareBoardTitleText => _localizationState.Get(Language, "HardwareBoardTitle");
         public string HardwareBoardIntroText => _localizationState.Get(Language, "HardwareBoardIntro");
         public string HardwareCpuIntroText => _localizationState.Get(Language, "HardwareCpuIntro");
@@ -937,6 +938,7 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(LayoutPreviewTipText));
             OnPropertyChanged(nameof(HardwareNavTitleText));
             OnPropertyChanged(nameof(CleanupNavTitleText));
+            OnPropertyChanged(nameof(ResourceMonitorNavTitleText));
             OnPropertyChanged(nameof(HardwareBoardTitleText));
             OnPropertyChanged(nameof(HardwareBoardIntroText));
             OnPropertyChanged(nameof(HardwareCpuIntroText));

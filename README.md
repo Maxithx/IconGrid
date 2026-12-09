@@ -75,6 +75,7 @@ IconGrid can arrange open windows into a saved layout and run it directly from t
 
 - `Views/Settings/SettingsWindow.xaml` is the dedicated settings shell with sidebar navigation and modular pages.
 - `Views/Settings/SettingsWindowCoordinator.cs` handles opening, reuse, placement, and shutdown.
+- The **Resources** page (`Views/Settings/Pages/ResourceMonitorPage.xaml`) is a read-only, live monitor modelled on the Windows Resource Monitor: per-process disk read/write throughput and per-volume queue/throughput (WMI performance classes), plus active TCP connections with their owning process (IP Helper). A third Disk pane keeps a rolled-up **"writes the most over time"** ranking per program (totals, this session and a peak-rate column), accumulated from `GetProcessIoCounters` deltas and persisted to `%APPDATA%\IconGrid\disk-write-totals.json` (includes programs that have since closed; reset with one button). The counter covers all process I/O (files, pipes and network), so it is a ranking, not exact SSD wear. Data comes from language-independent WMI / IP Helper calls and needs no elevation.
 
 ### Live telemetry
 

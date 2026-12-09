@@ -666,6 +666,31 @@
                                            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}, FallbackValue={StaticResource SettingsTextFallbackBrush}, TargetNullValue={StaticResource SettingsTextFallbackBrush}}" />
                             </StackPanel>
                         </Button>
+                        <Button x:Name="ResourceMonitorNavButton"
+                                Style="{StaticResource NavButtonStyle}"
+                                Margin="0,6,0,0"
+                                ToolTip="{Binding ResourceMonitorNavTitleText}"
+                                Click="ResourceMonitorNavButton_Click">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="28"
+                                        Height="28"
+                                        CornerRadius="6"
+                                        Background="transparent">
+                                    <TextBlock Text="&#xE9D9;"
+                                               FontFamily="Segoe MDL2 Assets"
+                                               FontSize="18"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}, FallbackValue={StaticResource SettingsTextFallbackBrush}, TargetNullValue={StaticResource SettingsTextFallbackBrush}}" />
+                                </Border>
+                                <TextBlock Margin="12,0,0,0"
+                                           Text="{Binding ResourceMonitorNavTitleText}"
+                                           FontSize="14"
+                                           VerticalAlignment="Center"
+                                           Visibility="{Binding IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InverseBoolToVisibilityConverter}}"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}, FallbackValue={StaticResource SettingsTextFallbackBrush}, TargetNullValue={StaticResource SettingsTextFallbackBrush}}" />
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="HelpNavButton"
                                 Style="{StaticResource NavButtonStyle}"
                                 Margin="0,6,0,0"
