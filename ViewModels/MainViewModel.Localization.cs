@@ -159,6 +159,10 @@ namespace IconGrid.ViewModels
         public string SkinStudioMenuViewText => _localizationState.Get(Language, "SkinStudioMenuView");
         public string SkinStudioMenuShowHorizontalText => _localizationState.Get(Language, "SkinStudioMenuShowHorizontal");
         public string SkinStudioMenuShowVerticalText => _localizationState.Get(Language, "SkinStudioMenuShowVertical");
+        public string SkinStudioZoomLabelText => _localizationState.Get(Language, "SkinStudioZoomLabel");
+        public string SkinStudioZoomInText => _localizationState.Get(Language, "SkinStudioZoomIn");
+        public string SkinStudioZoomOutText => _localizationState.Get(Language, "SkinStudioZoomOut");
+        public string SkinStudioZoomResetText => _localizationState.Get(Language, "SkinStudioZoomReset");
         public string SkinStudioMenuGroupText => _localizationState.Get(Language, "SkinStudioMenuGroup");
         public string SkinStudioMenuGroupVerticalText => _localizationState.Get(Language, "SkinStudioMenuGroupVertical");
         public string SkinStudioMenuGroupHorizontalText => _localizationState.Get(Language, "SkinStudioMenuGroupHorizontal");
@@ -631,6 +635,10 @@ namespace IconGrid.ViewModels
             OnPropertyChanged(nameof(SkinStudioMenuViewText));
             OnPropertyChanged(nameof(SkinStudioMenuShowHorizontalText));
             OnPropertyChanged(nameof(SkinStudioMenuShowVerticalText));
+            OnPropertyChanged(nameof(SkinStudioZoomLabelText));
+            OnPropertyChanged(nameof(SkinStudioZoomInText));
+            OnPropertyChanged(nameof(SkinStudioZoomOutText));
+            OnPropertyChanged(nameof(SkinStudioZoomResetText));
             OnPropertyChanged(nameof(SkinStudioMenuGroupText));
             OnPropertyChanged(nameof(SkinStudioMenuGroupVerticalText));
             OnPropertyChanged(nameof(SkinStudioMenuGroupHorizontalText));

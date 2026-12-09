@@ -47,10 +47,10 @@
     },
     {
       "file": "Views/Settings/Pages/SkinStudioPage.xaml.cs",
-      "lines": 1703,
-      "reason": "Skin Studio canvas/zoom work is in flight; the page still owns drag, drop and the canvas viewport.",
+      "lines": 1364,
+      "reason": "The canvas work area (toolbar, zoomable canvas, tool rail, bar drag) now lives in Controls/Common/SkinStudioCanvasViewport; the page still owns the module library, the layer list and the property panels.",
       "reviewBy": "2026-12-31",
-      "nextStep": "Extract the canvas + zoom viewport into Controls/Common/SkinStudioCanvasViewport."
+      "nextStep": "Extract the layer list + its drag/drop into Controls/Common/SkinStudioLayerPanel so the page drops below 1200."
     }
   ]
 }

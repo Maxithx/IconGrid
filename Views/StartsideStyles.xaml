@@ -130,6 +130,7 @@
                                 CornerRadius="6"
                                 Opacity="0.72" />
                         <Track x:Name="PART_Track"
+                               Orientation="{TemplateBinding Orientation}"
                                IsDirectionReversed="True"
                                IsEnabled="{TemplateBinding IsEnabled}">
                             <Track.DecreaseRepeatButton>
@@ -156,6 +157,18 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <!-- A horizontal scrollbar (e.g. the Skin Studio canvas) must not reuse the vertical
+             template: the Track stays vertical, so its thumb collapses into a tiny dot. Swap in
+             the horizontal template plus the wide/flat sizing for that orientation. -->
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="Height" Value="12" />
+                <Setter Property="MinHeight" Value="12" />
+                <Setter Property="Template" Value="{DynamicResource SettingsPageScrollBarHorizontalTemplate}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
     <Style x:Key="SettingsPageScrollBarThumbHorizontalStyle" TargetType="Thumb">
         <Setter Property="Template">
@@ -185,46 +198,46 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- Horizontal template used by the Orientation trigger in SettingsPageScrollBarStyle, so a
+         horizontal bar gets a horizontal Track and the wide/flat thumb. -->
+    <ControlTemplate x:Key="SettingsPageScrollBarHorizontalTemplate" TargetType="ScrollBar">
+        <Grid SnapsToDevicePixels="True">
+            <Border x:Name="TrackBackground"
+                    Background="{StaticResource SettingsPageScrollBarTrackDarkBrush}"
+                    CornerRadius="6"
+                    Opacity="0.72" />
+            <Track x:Name="PART_Track"
+                   Orientation="{TemplateBinding Orientation}"
+                   IsDirectionReversed="False"
+                   IsEnabled="{TemplateBinding IsEnabled}">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.LineLeftCommand"
+                                  Style="{StaticResource SettingsPageScrollBarRepeatButtonStyle}" />
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb Style="{StaticResource SettingsPageScrollBarThumbHorizontalStyle}" />
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton Command="ScrollBar.LineRightCommand"
+                                  Style="{StaticResource SettingsPageScrollBarRepeatButtonStyle}" />
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding DataContext.IsLightTheme, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                <Setter TargetName="TrackBackground" Property="Background" Value="{StaticResource SettingsPageScrollBarTrackLightBrush}" />
+            </DataTrigger>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="TrackBackground" Property="Opacity" Value="0.9" />
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
     <Style x:Key="SettingsPageScrollBarHorizontalStyle" TargetType="ScrollBar" BasedOn="{StaticResource SettingsPageScrollBarStyle}">
         <Setter Property="Width" Value="Auto" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="Height" Value="12" />
         <Setter Property="MinHeight" Value="12" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ScrollBar">
-                    <Grid SnapsToDevicePixels="True">
-                        <Border x:Name="TrackBackground"
-                                Background="{StaticResource SettingsPageScrollBarTrackDarkBrush}"
-                                CornerRadius="6"
-                                Opacity="0.72" />
-                        <Track x:Name="PART_Track"
-                               IsDirectionReversed="False"
-                               IsEnabled="{TemplateBinding IsEnabled}">
-                            <Track.DecreaseRepeatButton>
-                                <RepeatButton Command="ScrollBar.LineLeftCommand"
-                                              Style="{StaticResource SettingsPageScrollBarRepeatButtonStyle}" />
-                            </Track.DecreaseRepeatButton>
-                            <Track.Thumb>
-                                <Thumb Style="{StaticResource SettingsPageScrollBarThumbHorizontalStyle}" />
-                            </Track.Thumb>
-                            <Track.IncreaseRepeatButton>
-                                <RepeatButton Command="ScrollBar.LineRightCommand"
-                                              Style="{StaticResource SettingsPageScrollBarRepeatButtonStyle}" />
-                            </Track.IncreaseRepeatButton>
-                        </Track>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <DataTrigger Binding="{Binding DataContext.IsLightTheme, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                            <Setter TargetName="TrackBackground" Property="Background" Value="{StaticResource SettingsPageScrollBarTrackLightBrush}" />
-                        </DataTrigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="TrackBackground" Property="Opacity" Value="0.9" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="Template" Value="{StaticResource SettingsPageScrollBarHorizontalTemplate}" />
     </Style>
     <!-- Fixed dropdown width shared by the Game Resolution section dropdowns.
          The fixed grid contract: every dropdown in that section uses this exact

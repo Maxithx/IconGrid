@@ -24,117 +24,14 @@ namespace IconGrid.Views
         {
             InitializeComponent();
 
-            // The "saved" confirmation clears itself after a couple of seconds.
-            _canvasStatusTimer.Tick += (_, _) =>
-            {
-                _canvasStatusTimer.Stop();
-
-                if (CanvasStatusText != null)
-                {
-                    CanvasStatusText.Text = string.Empty;
-                }
-            };
-        }
-
-        private readonly System.Windows.Threading.DispatcherTimer _canvasStatusTimer = new()
-        {
-            Interval = TimeSpan.FromSeconds(2.5)
-        };
-
-        private void ShowCanvasStatus(string? message)
-        {
-            if (CanvasStatusText == null)
-            {
-                return;
-            }
-
-            CanvasStatusText.Text = message ?? string.Empty;
-            _canvasStatusTimer.Stop();
-
-            if (!string.IsNullOrEmpty(message))
-            {
-                _canvasStatusTimer.Start();
-            }
-        }
-
-        // ---------- Canvas menu (File / Edit) ----------
-
-        private void MenuSave_Click(object sender, RoutedEventArgs e)
-        {
-            ViewModel?.SaveSkinStudioOverlay();
-            ShowCanvasStatus(ViewModel?.SkinStudioMenuSavedText);
-        }
-
-        private void MenuNewGroup_Click(object sender, RoutedEventArgs e)
-        {
-            ViewModel?.AddGamingOverlayGroup();
-        }
-
-        private void MenuReset_Click(object sender, RoutedEventArgs e)
-        {
-            ViewModel?.ResetGamingOverlayBlueprint();
-        }
-
-        /// <summary>
-        /// Makes the group selected on the canvas the bar that plays in game. Imported designs and
-        /// test groups are opt-in: until this is used, the classic overlay keeps running.
-        /// </summary>
-        private void MenuActivate_Click(object sender, RoutedEventArgs e)
-        {
-            var vm = ViewModel;
-            if (vm?.GamingOverlayCanvasGroupId is not { Length: > 0 } groupId)
-            {
-                return;
-            }
-
-            vm.SetGamingOverlayActiveGroup(groupId);
-            ShowCanvasStatus(string.Format(vm.SkinStudioActiveGroupStatusFormat, vm.GamingOverlayActiveGroupName));
-        }
-
-        private void MenuUndo_Click(object sender, RoutedEventArgs e)
-        {
-            ViewModel?.UndoGamingOverlayLayout();
-        }
-
-        private void MenuLock_Click(object sender, RoutedEventArgs e)
-        {
-            if (LayersList?.SelectedItem is OverlayBlock row)
-            {
-                ViewModel?.ToggleGamingOverlayLock(row);
-                KeepSelection(row);
-            }
-        }
-
-        private void MenuDelete_Click(object sender, RoutedEventArgs e) => DeleteSelectedLayer();
-
-        /// <summary>Switches the group being designed to a vertical (column) bar.</summary>
-        private void MenuGroupVertical_Click(object sender, RoutedEventArgs e)
-        {
-            var vm = ViewModel;
-            if (vm?.GamingOverlayCanvasGroupId is { Length: > 0 } groupId)
-            {
-                vm.SetGamingOverlayGroupOrientation(groupId, vertical: true);
-            }
-        }
-
-        /// <summary>Switches the group being designed back to a horizontal (row) bar.</summary>
-        private void MenuGroupHorizontal_Click(object sender, RoutedEventArgs e)
-        {
-            var vm = ViewModel;
-            if (vm?.GamingOverlayCanvasGroupId is { Length: > 0 } groupId)
-            {
-                vm.SetGamingOverlayGroupOrientation(groupId, vertical: false);
-            }
-        }
-
-        /// <summary>Makes the group being designed the bar the live overlay draws.</summary>
-        private void MenuGroupSetActive_Click(object sender, RoutedEventArgs e)
-        {
-            var vm = ViewModel;
-            if (vm?.GamingOverlayCanvasGroupId is { Length: > 0 } groupId)
-            {
-                vm.SetGamingOverlayActiveGroup(groupId);
-            }
+            // The canvas work area is its own control (Controls/Common/SkinStudioCanvasViewport).
+            // Anything it needs from the layer list or the property panels is reported back here.
+            CanvasViewport.ModuleDropped += AddModuleFromSpec;
+            CanvasViewport.GroupSelectionRequested += SelectGroupInLayers;
+            CanvasViewport.ToggleLockRequested += ToggleSelectedLayerLock;
+            CanvasViewport.DeleteLayerRequested += DeleteSelectedLayer;
+            CanvasViewport.SaveOverlayFileRequested += SaveOverlayToFile;
+            CanvasViewport.OpenOverlayFileRequested += OpenFromOverlayFile;
         }
 
         private MainViewModel? ViewModel => System.Windows.Window.GetWindow(this)?.DataContext as MainViewModel;
@@ -258,143 +155,9 @@ namespace IconGrid.Views
             return null;
         }
 
-        private void DesignCanvas_DragOver(object sender, System.Windows.DragEventArgs e)
-        {
-            e.Effects = e.Data.GetDataPresent(ModuleSpecFormat)
-                ? System.Windows.DragDropEffects.Copy
-                : System.Windows.DragDropEffects.None;
-            e.Handled = true;
-        }
+        // ---------- Canvas bar selection ----------
 
-        private void DesignCanvas_Drop(object sender, System.Windows.DragEventArgs e)
-        {
-            if (e.Data.GetData(ModuleSpecFormat) is string spec)
-            {
-                AddModuleFromSpec(spec);
-            }
 
-            e.Handled = true;
-        }
-
-        // ---------- Move a group's bar on the canvas ----------
-
-        private string? _canvasDragGroupId;
-        private System.Windows.FrameworkElement? _canvasDragSurface;
-        private System.Windows.UIElement? _canvasDragContainer;
-        private System.Windows.Point _canvasDragStart;
-        private double _canvasDragOriginX;
-        private double _canvasDragOriginY;
-        private double _canvasDragDeltaX;
-        private double _canvasDragDeltaY;
-        private bool _canvasDragging;
-
-        /// <summary>
-        /// A bar can be moved when its group is selected in the layer list (the requirement: move a
-        /// selected layer/group). Clicking another bar selects that group instead of dragging it.
-        /// </summary>
-        private void CanvasBar_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            if (sender is not System.Windows.FrameworkElement { Tag: string groupId } surface)
-            {
-                return;
-            }
-
-            var vm = ViewModel;
-            if (vm == null)
-            {
-                return;
-            }
-
-            if (!string.Equals(vm.GamingOverlayCanvasGroupId, groupId, StringComparison.Ordinal))
-            {
-                SelectGroupInLayers(groupId);
-                e.Handled = true;
-                return;
-            }
-
-            var group = vm.GamingOverlayGroups.FirstOrDefault(candidate =>
-                string.Equals(candidate.Id, groupId, StringComparison.Ordinal));
-
-            if (group == null)
-            {
-                return;
-            }
-
-            _canvasDragGroupId = groupId;
-            _canvasDragSurface = surface;
-            _canvasDragContainer = FindAncestor(surface, typeof(System.Windows.Controls.ContentPresenter)) as System.Windows.UIElement;
-            _canvasDragStart = e.GetPosition(DesignCanvas);
-            _canvasDragOriginX = group.X;
-            _canvasDragOriginY = group.Y;
-            _canvasDragDeltaX = 0;
-            _canvasDragDeltaY = 0;
-            _canvasDragging = false;
-            surface.CaptureMouse();
-            e.Handled = true;
-        }
-
-        private void CanvasBar_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
-        {
-            if (_canvasDragGroupId == null || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed)
-            {
-                return;
-            }
-
-            var position = e.GetPosition(DesignCanvas);
-            _canvasDragDeltaX = position.X - _canvasDragStart.X;
-            _canvasDragDeltaY = position.Y - _canvasDragStart.Y;
-
-            if (!_canvasDragging &&
-                Math.Abs(_canvasDragDeltaX) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(_canvasDragDeltaY) < SystemParameters.MinimumVerticalDragDistance)
-            {
-                return;
-            }
-
-            _canvasDragging = true;
-
-            if (_canvasDragContainer != null)
-            {
-                _canvasDragContainer.RenderTransform =
-                    new System.Windows.Media.TranslateTransform(_canvasDragDeltaX, _canvasDragDeltaY);
-            }
-
-            e.Handled = true;
-        }
-
-        private void CanvasBar_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            var groupId = _canvasDragGroupId;
-            var wasDragging = _canvasDragging;
-            var deltaX = _canvasDragDeltaX;
-            var deltaY = _canvasDragDeltaY;
-
-            _canvasDragSurface?.ReleaseMouseCapture();
-            _canvasDragGroupId = null;
-            _canvasDragSurface = null;
-            _canvasDragging = false;
-
-            if (_canvasDragContainer != null)
-            {
-                _canvasDragContainer.RenderTransform = null;
-                _canvasDragContainer = null;
-            }
-
-            if (groupId == null || !wasDragging)
-            {
-                return;
-            }
-
-            ViewModel?.SetGamingOverlayGroupPosition(
-                groupId,
-                _canvasDragOriginX + deltaX,
-                _canvasDragOriginY + deltaY,
-                commit: true);
-
-            e.Handled = true;
-        }
-
-        /// <summary>Selects one group row in the layer list (this also switches the canvas target).</summary>
         private void SelectGroupInLayers(string groupId)
         {
             if (LayersList == null)
@@ -411,22 +174,6 @@ namespace IconGrid.Views
             {
                 LayersList.SelectedItem = header;
             }
-        }
-
-        private static System.Windows.DependencyObject? FindAncestor(System.Windows.DependencyObject source, Type type)
-        {
-            var current = source;
-            while (current != null)
-            {
-                if (type.IsInstanceOfType(current))
-                {
-                    return current;
-                }
-
-                current = System.Windows.Media.VisualTreeHelper.GetParent(current);
-            }
-
-            return null;
         }
 
         private void ToggleGauges_Click(object sender, RoutedEventArgs e)
@@ -641,7 +388,10 @@ namespace IconGrid.Views
                 : vm?.SkinStudioSystemGroupMemberProtectedText ?? "Layers in the standard group cannot be deleted.";
         }
 
-        private void ToggleLock_Click(object sender, RoutedEventArgs e)
+        private void ToggleLock_Click(object sender, RoutedEventArgs e) => ToggleSelectedLayerLock();
+
+        /// <summary>Locks/unlocks the selected layer or group (layer toolbar and Edit menu).</summary>
+        private void ToggleSelectedLayerLock()
         {
             if (LayersList?.SelectedItem is OverlayBlock row)
             {
@@ -787,11 +537,6 @@ namespace IconGrid.Views
             {
                 ViewModel.RemoveGamingOverlayModule(block);
             }
-        }
-
-        private void ResetBlueprint_Click(object sender, RoutedEventArgs e)
-        {
-            ViewModel?.ResetGamingOverlayBlueprint();
         }
 
         private void LayersList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1258,91 +1003,6 @@ namespace IconGrid.Views
             KeepSelection(block);
         }
 
-        // ---------- Floating tool rail ----------
-
-        private double _toolRailLeft = 12;
-        private double _toolRailTop = 86;
-
-        private void ToolRailGrip_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
-        {
-            var maxLeft = Math.Max(0, ToolRailLayer.ActualWidth - ToolRail.ActualWidth);
-            var maxTop = Math.Max(0, ToolRailLayer.ActualHeight - ToolRail.ActualHeight);
-
-            _toolRailLeft = Math.Clamp(_toolRailLeft + e.HorizontalChange, 0, maxLeft);
-            _toolRailTop = Math.Clamp(_toolRailTop + e.VerticalChange, 0, maxTop);
-
-            System.Windows.Controls.Canvas.SetLeft(ToolRail, _toolRailLeft);
-            System.Windows.Controls.Canvas.SetTop(ToolRail, _toolRailTop);
-        }
-
-        private void ToolRailGrip_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            _toolRailLeft = 12;
-            _toolRailTop = 86;
-            System.Windows.Controls.Canvas.SetLeft(ToolRail, _toolRailLeft);
-            System.Windows.Controls.Canvas.SetTop(ToolRail, _toolRailTop);
-        }
-
-        private bool _toolRailHorizontal;
-
-        private void ToolRailOrientation_Click(object sender, RoutedEventArgs e)
-        {
-            _toolRailHorizontal = !_toolRailHorizontal;
-            ApplyToolRailOrientation();
-        }
-
-        /// <summary>Switches the tool rail between the vertical and horizontal layout.</summary>
-        private void ApplyToolRailOrientation()
-        {
-            if (_toolRailHorizontal)
-            {
-                ToolRail.Width = double.NaN;
-                ToolRail.Padding = new Thickness(6, 4, 6, 4);
-                ToolRailPanel.Orientation = System.Windows.Controls.Orientation.Horizontal;
-                ToolRailOrientationButton.Content = "⇅";
-            }
-            else
-            {
-                ToolRail.Width = 56;
-                ToolRail.Padding = new Thickness(5, 4, 5, 4);
-                ToolRailPanel.Orientation = System.Windows.Controls.Orientation.Vertical;
-                ToolRailOrientationButton.Content = "⇄";
-            }
-
-            foreach (var child in ToolRailPanel.Children)
-            {
-                if (child is not System.Windows.Shapes.Rectangle { Tag: "separator" } separator)
-                {
-                    continue;
-                }
-
-                if (_toolRailHorizontal)
-                {
-                    separator.Width = 1;
-                    separator.Height = 24;
-                    separator.Margin = new Thickness(8, 0, 8, 0);
-                    separator.HorizontalAlignment = System.Windows.HorizontalAlignment.Center;
-                    separator.VerticalAlignment = System.Windows.VerticalAlignment.Center;
-                }
-                else
-                {
-                    separator.Width = double.NaN;
-                    separator.Height = 1;
-                    separator.Margin = new Thickness(2, 2, 2, 8);
-                    separator.HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch;
-                    separator.VerticalAlignment = System.Windows.VerticalAlignment.Stretch;
-                }
-            }
-
-            // Keep the rail inside the canvas after its size changed.
-            var maxLeft = Math.Max(0, ToolRailLayer.ActualWidth - ToolRail.ActualWidth);
-            var maxTop = Math.Max(0, ToolRailLayer.ActualHeight - ToolRail.ActualHeight);
-            _toolRailLeft = Math.Clamp(_toolRailLeft, 0, maxLeft);
-            _toolRailTop = Math.Clamp(_toolRailTop, 0, maxTop);
-            System.Windows.Controls.Canvas.SetLeft(ToolRail, _toolRailLeft);
-            System.Windows.Controls.Canvas.SetTop(ToolRail, _toolRailTop);
-        }
-
         /// <summary>
         /// Re-selects the module after a commit replaced the layer list. Without this the ListBox
         /// would clear its selection on every edit, which would close the properties panel.
@@ -1359,6 +1019,7 @@ namespace IconGrid.Views
                 }),
                 System.Windows.Threading.DispatcherPriority.Background);
         }
+
         // ---------- Whole-overlay (AI) snippet ----------
 
         /// <summary>
@@ -1473,7 +1134,7 @@ namespace IconGrid.Views
         // ---------- Overlay as a file (Skin Studio File menu) ----------
 
         /// <summary>Writes the current overlay to a portable .icongrid.json document.</summary>
-        private void MenuSaveFile_Click(object sender, RoutedEventArgs e)
+        private void SaveOverlayToFile()
         {
             var vm = ViewModel;
             if (vm == null)
@@ -1510,7 +1171,7 @@ namespace IconGrid.Views
         /// Reads an .icongrid.json document and applies it through the import path, so a file and
         /// an AI answer behave identically (new group, undo snapshot, standard overlay untouched).
         /// </summary>
-        private void MenuOpenFile_Click(object sender, RoutedEventArgs e)
+        private void OpenFromOverlayFile()
         {
             var vm = ViewModel;
             if (vm == null)

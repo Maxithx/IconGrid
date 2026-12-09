@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:views="clr-namespace:IconGrid.Views"
+             xmlns:controllers="clr-namespace:IconGrid.Controls"
              xmlns:helpers="clr-namespace:IconGrid.Helpers"
              mc:Ignorable="d"
              Background="Transparent"
@@ -52,28 +53,6 @@
             </Setter>
         </Style>
 
-        <!-- Canvas grid: dark surface with 20 px lines (Photoshop-like work area). -->
-        <DrawingBrush x:Key="CanvasGridBrush" TileMode="Tile"
-                      Viewport="0,0,20,20" ViewportUnits="Absolute"
-                      Viewbox="0,0,20,20" ViewboxUnits="Absolute">
-            <DrawingBrush.Drawing>
-                <DrawingGroup>
-                    <GeometryDrawing Brush="#1B1D20" Geometry="M0,0 H20 V20 H0 Z" />
-                    <GeometryDrawing>
-                        <GeometryDrawing.Pen>
-                            <Pen Brush="#26292D" Thickness="1" />
-                        </GeometryDrawing.Pen>
-                        <GeometryDrawing.Geometry>
-                            <GeometryGroup>
-                                <LineGeometry StartPoint="0,0" EndPoint="20,0" />
-                                <LineGeometry StartPoint="0,0" EndPoint="0,20" />
-                            </GeometryGroup>
-                        </GeometryDrawing.Geometry>
-                    </GeometryDrawing>
-                </DrawingGroup>
-            </DrawingBrush.Drawing>
-        </DrawingBrush>
-
         <Style x:Key="PanelTitleStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -91,35 +70,6 @@
             <Setter Property="BorderBrush" Value="#33373D" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
-        </Style>
-
-        <Style x:Key="ToolRailButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="44" />
-            <Setter Property="Height" Value="42" />
-            <Setter Property="Margin" Value="0,0,0,4" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="FontSize" Value="20" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#E6EDF3" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="5">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="#2A2F35" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="#3A424A" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
 
         <Style x:Key="LibraryButtonStyle" TargetType="Button">
@@ -188,70 +138,6 @@
             </Setter>
         </Style>
 
-        <!--
-            Menu bar above the canvas. The default WPF menu is light grey, so both the bar item and
-            the drop-down rows get small dark templates that match the rest of Skin Studio.
-        -->
-        <Style x:Key="CanvasMenuBarItemStyle" TargetType="MenuItem">
-            <Setter Property="Foreground" Value="#C9D1D9" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="MenuItem">
-                        <Grid>
-                            <Border x:Name="Header" Background="Transparent" CornerRadius="4" Padding="10,3">
-                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
-                            </Border>
-                            <Popup x:Name="PART_Popup"
-                                   IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
-                                   Placement="Bottom" VerticalOffset="2"
-                                   AllowsTransparency="True" StaysOpen="False" Focusable="False">
-                                <Border Background="#1B1D20" BorderBrush="#2A2D31" BorderThickness="1"
-                                        CornerRadius="4" Padding="4" MinWidth="190">
-                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
-                                </Border>
-                            </Popup>
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Header" Property="Background" Value="#2A2F35" />
-                                <Setter Property="Foreground" Value="#FFFFFF" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="CanvasMenuItemStyle" TargetType="MenuItem">
-            <Setter Property="Foreground" Value="#C9D1D9" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="MenuItem">
-                        <Border x:Name="Row" Background="Transparent" CornerRadius="3" Padding="8,4">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="Check" Text="✓" Width="16" Visibility="Collapsed"
-                                           Foreground="#7CFF6B" VerticalAlignment="Center" />
-                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
-                            </StackPanel>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Check" Property="Visibility" Value="Visible" />
-                            </Trigger>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="#2A2F35" />
-                                <Setter Property="Foreground" Value="#FFFFFF" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="#5C6672" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </UserControl.Resources>
     <Grid>
         <Grid.ColumnDefinitions>
@@ -312,210 +198,8 @@
                       Cursor="SizeWE"
                       ToolTip="Drag to resize" />
 
-        <!-- ============ CENTER: canvas with grid + guides ============ -->
-        <Grid Grid.Column="1" Background="{StaticResource CanvasGridBrush}">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-
-            <Border Grid.Row="0" Background="#141518" BorderBrush="#2A2D31" BorderThickness="0,0,0,1" Padding="6,3">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <!-- File / Edit menu, like an editor. The group being designed sits on the right. -->
-                    <Menu Grid.Column="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center">
-                        <Menu.Resources>
-                            <Style TargetType="MenuItem" BasedOn="{StaticResource CanvasMenuBarItemStyle}" />
-                            <Style TargetType="Separator">
-                                <Setter Property="Background" Value="#2A2D31" />
-                                <Setter Property="Height" Value="1" />
-                                <Setter Property="Margin" Value="0,4" />
-                            </Style>
-                        </Menu.Resources>
-
-                        <MenuItem Header="{Binding SkinStudioMenuFileText}"
-                                  ItemContainerStyle="{StaticResource CanvasMenuItemStyle}">
-                            <MenuItem Header="{Binding SkinStudioMenuSaveText}" Click="MenuSave_Click" />
-                            <MenuItem Header="{Binding SkinStudioMenuSaveFileText}" Click="MenuSaveFile_Click" />
-                            <MenuItem Header="{Binding SkinStudioMenuOpenFileText}" Click="MenuOpenFile_Click" />
-                            <MenuItem Header="{Binding SkinStudioMenuNewGroupText}" Click="MenuNewGroup_Click" />
-                            <Separator />
-                            <!-- Which design actually plays in game. The classic one is always one
-                                 click away, so an imported or test group can never lock the user in. -->
-                            <MenuItem Header="{Binding SkinStudioMenuActivateText}" Click="MenuActivate_Click" />
-                            <MenuItem Header="{Binding SkinStudioMenuResetText}" Click="MenuReset_Click" />
-                        </MenuItem>
-
-                        <MenuItem Header="{Binding SkinStudioMenuEditText}"
-                                  ItemContainerStyle="{StaticResource CanvasMenuItemStyle}">
-                            <MenuItem Header="{Binding SkinStudioMenuUndoText}" Click="MenuUndo_Click"
-                                      IsEnabled="{Binding CanUndoGamingOverlayLayout}" />
-                            <MenuItem Header="{Binding SkinStudioMenuLockText}" Click="MenuLock_Click" />
-                            <MenuItem Header="{Binding SkinStudioMenuDeleteText}" Click="MenuDelete_Click" />
-                        </MenuItem>
-
-                        <!-- Which variant is visible on the canvas: horizontal row, vertical column or both. -->
-                        <MenuItem Header="{Binding SkinStudioMenuViewText}"
-                                  ItemContainerStyle="{StaticResource CanvasMenuItemStyle}">
-                            <MenuItem Header="{Binding SkinStudioMenuShowHorizontalText}" IsCheckable="True"
-                                      IsChecked="{Binding GamingOverlayShowHorizontalBars, Mode=TwoWay}" />
-                            <MenuItem Header="{Binding SkinStudioMenuShowVerticalText}" IsCheckable="True"
-                                      IsChecked="{Binding GamingOverlayShowVerticalBars, Mode=TwoWay}" />
-                        </MenuItem>
-
-                        <!-- Orientation and live (in-game) bar of the selected group. -->
-                        <MenuItem Header="{Binding SkinStudioMenuGroupText}"
-                                  ItemContainerStyle="{StaticResource CanvasMenuItemStyle}">
-                            <MenuItem Header="{Binding SkinStudioMenuGroupVerticalText}" Click="MenuGroupVertical_Click" />
-                            <MenuItem Header="{Binding SkinStudioMenuGroupHorizontalText}" Click="MenuGroupHorizontal_Click" />
-                            <Separator />
-                            <MenuItem Header="{Binding SkinStudioMenuGroupActiveText}" Click="MenuGroupSetActive_Click" />
-                            <MenuItem IsEnabled="False">
-                                <MenuItem.Header>
-                                    <TextBlock>
-                                        <!-- Run.Text defaults to TwoWay, so the read-only text needs OneWay. -->
-                                        <Run Text="{Binding SkinStudioMenuGroupLiveText, Mode=OneWay}" />
-                                        <Run Text=" " />
-                                        <Run Text="{Binding GamingOverlayActiveGroupName, Mode=OneWay}" FontWeight="SemiBold" />
-                                    </TextBlock>
-                                </MenuItem.Header>
-                            </MenuItem>
-                        </MenuItem>
-                    </Menu>
-
-                    <TextBlock x:Name="CanvasStatusText" Grid.Column="1" HorizontalAlignment="Right"
-                               VerticalAlignment="Center" Margin="0,0,12,0"
-                               Foreground="#7CFF6B" FontSize="11" />
-
-                    <TextBlock Grid.Column="2" Text="{Binding GamingOverlayCanvasTitle}" Foreground="#C9D1D9"
-                               FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
-                </Grid>
-            </Border>
-
-            <ScrollViewer Grid.Row="1"
-                          HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalContentAlignment="Left"
-                          VerticalContentAlignment="Top"
-                          Background="Transparent">
-                <Canvas x:Name="DesignCanvas" Width="1040" Height="620" Margin="20"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Top"
-                        AllowDrop="True"
-                        DragOver="DesignCanvas_DragOver"
-                        Drop="DesignCanvas_Drop">
-                    <!-- Every layer group is its own bar with its own position: the standard overlay
-                         stays visible while a new group is being built. The selected group gets the
-                         bright guide frame; dragging its bar moves it. -->
-                    <ItemsControl ItemsSource="{Binding GamingOverlayCanvasBars}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <Canvas />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemContainerStyle>
-                            <Style TargetType="ContentPresenter">
-                                <Setter Property="Canvas.Left" Value="{Binding CanvasLeft}" />
-                                <Setter Property="Canvas.Top" Value="{Binding CanvasTop}" />
-                            </Style>
-                        </ItemsControl.ItemContainerStyle>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Grid x:Name="ItemRoot">
-                                    <!-- The name is drawn above the bar without taking layout space,
-                                         so a bar can sit flush with the top of the canvas. -->
-                                    <TextBlock Text="{Binding Title}" Foreground="#B0438C" FontSize="11"
-                                               VerticalAlignment="Top" Margin="0,-16,0,0" IsHitTestVisible="False" />
-                                    <Border BorderBrush="#B0438C" BorderThickness="1" Background="#12B0438C"
-                                            Visibility="{Binding GuideVisibility}" />
-                                    <Border BorderBrush="#33373D" BorderThickness="1"
-                                            Visibility="{Binding PlainFrameVisibility}" />
-                                    <!-- The bar scales itself exactly like the live overlay, so the
-                                         preview is 1:1 and sizes to the scaled content. The bar's
-                                         DataContext is the view model (skin/dividers), while its
-                                         bar-specific values come from this template's item. -->
-                                    <views:GamingOverlayBar IsPreview="True"
-                                                            MinWidth="80"
-                                                            DataContext="{Binding DataContext.PreviewContext, ElementName=ItemRoot}"
-                                                            BlocksSource="{Binding DataContext.Blocks, ElementName=ItemRoot}"
-                                                            ChromeGroupId="{Binding DataContext.GroupId, ElementName=ItemRoot}"
-                                                            IsVerticalOverride="{Binding DataContext.IsVertical, ElementName=ItemRoot}"
-                                                            BarHeight="{Binding DataContext.BarHeight, ElementName=ItemRoot}"
-                                                            Width="{Binding DataContext.BarWidth, ElementName=ItemRoot}" />
-                                    <!-- Transparent drag surface: click selects the group (in the
-                                         layer list), dragging moves the whole bar. -->
-                                    <Border Background="Transparent" Cursor="SizeAll"
-                                            Tag="{Binding GroupId}"
-                                            PreviewMouseLeftButtonDown="CanvasBar_MouseLeftButtonDown"
-                                            PreviewMouseMove="CanvasBar_MouseMove"
-                                            PreviewMouseLeftButtonUp="CanvasBar_MouseLeftButtonUp" />
-                                </Grid>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </Canvas>
-            </ScrollViewer>
-
-            <!-- Floating tool rail: drag the grip to move it anywhere over the canvas. -->
-            <Canvas x:Name="ToolRailLayer" Grid.RowSpan="2">
-                <Border x:Name="ToolRail"
-                        Canvas.Left="12" Canvas.Top="86"
-                        Width="56"
-                        Background="#1B1D20"
-                        BorderBrush="#2A2D31"
-                        BorderThickness="1"
-                        CornerRadius="7"
-                        Padding="5,4">
-                    <StackPanel>
-                        <StackPanel x:Name="ToolRailHeader" Orientation="Horizontal">
-                            <Thumb x:Name="ToolRailGrip"
-                                   Width="26"
-                                   Height="22"
-                                   Cursor="SizeAll"
-                                   ToolTip="Drag to move the toolbar (double-click to reset)"
-                                   DragDelta="ToolRailGrip_DragDelta"
-                                   MouseDoubleClick="ToolRailGrip_MouseDoubleClick">
-                                <Thumb.Template>
-                                    <ControlTemplate TargetType="Thumb">
-                                        <Border Background="Transparent">
-                                            <TextBlock Text="⠿" FontSize="16" Foreground="#6E7681"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                    </ControlTemplate>
-                                </Thumb.Template>
-                            </Thumb>
-                            <Button x:Name="ToolRailOrientationButton"
-                                    Width="26" Height="22" Margin="2,0,0,0" Padding="0" FontSize="13"
-                                    Background="Transparent" Foreground="#9AA4B0" BorderThickness="0"
-                                    Cursor="Hand"
-                                    Content="⇄"
-                                    ToolTip="Switch between vertical and horizontal layout"
-                                    Click="ToolRailOrientation_Click" />
-                        </StackPanel>
-                        <Rectangle Height="1" Fill="#2A2D31" Margin="2,2,2,8" Tag="separator" />
-
-                        <StackPanel x:Name="ToolRailPanel" Orientation="Vertical">
-                            <Button Style="{StaticResource ToolRailButtonStyle}" ToolTip="Move / Select" Content="✥" />
-                            <Button Style="{StaticResource ToolRailButtonStyle}" ToolTip="Node edit" Content="⌗" />
-                            <Rectangle Height="1" Fill="#2A2D31" Margin="2,6,2,8" Tag="separator" />
-                            <Button Style="{StaticResource ToolRailButtonStyle}" ToolTip="Chamfer / radius" Content="◢" />
-                            <Button Style="{StaticResource ToolRailButtonStyle}" ToolTip="Polygon maker" Content="⬠" />
-                            <Rectangle Height="1" Fill="#2A2D31" Margin="2,6,2,8" Tag="separator" />
-                            <Button Style="{StaticResource ToolRailButtonStyle}" ToolTip="Add text" Content="T" />
-                            <Button Style="{StaticResource ToolRailButtonStyle}" ToolTip="Weld modules" Content="⛓" />
-                            <Rectangle Height="1" Fill="#2A2D31" Margin="2,6,2,8" Tag="separator" />
-                            <Button Style="{StaticResource ToolRailButtonStyle}" ToolTip="Reset to classic"
-                                    Content="↺" Click="ResetBlueprint_Click" />
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
-            </Canvas>
-        </Grid>
+        <!-- ============ CENTER: canvas work area (toolbar, zoomable canvas, tool rail) ============ -->
+        <controllers:SkinStudioCanvasViewport x:Name="CanvasViewport" Grid.Column="1" />
         <!-- ============ RIGHT: layers + properties ============ -->
         <Border Grid.Column="3" Background="#141518" BorderBrush="#2A2D31" BorderThickness="1,0,0,0">
             <Grid>
