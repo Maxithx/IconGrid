@@ -268,8 +268,9 @@ namespace IconGrid.ViewModels
         }
 
         /// <summary>
-        /// Deletes a layer group. Its modules are moved to the first remaining group so no layer is
-        /// lost, and the last group can never be removed (every module needs a folder).
+        /// Deletes a layer group together with its modules and chrome. Moving the modules into the
+        /// standard group instead made the live bar draw the imported row a second time (the overlay
+        /// appeared twice in game), so the folder takes its content with it; undo restores both.
         /// </summary>
         public bool RemoveGamingOverlayGroup(string? groupId)
         {
@@ -301,32 +302,21 @@ namespace IconGrid.ViewModels
             }
 
             var remaining = groups.Where(candidate => !ReferenceEquals(candidate, group)).ToList();
-            var fallbackId = remaining[0].Id;
             var defaultGroupId = groups[0].Id;
 
             CommitBlueprintLayout(blocks =>
             {
-                foreach (var block in blocks)
-                {
-                    var blockGroup = string.IsNullOrWhiteSpace(block.GroupId) ? defaultGroupId : block.GroupId;
-                    if (!string.Equals(blockGroup, groupId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
+                // Deleting a folder deletes what is inside it: the modules of this group (and the
+                // chrome rows pinned to it) are removed instead of being pushed into the standard
+                // group, which used to duplicate the whole row in the live overlay.
+                blocks.RemoveAll(block =>
+                    string.Equals(
+                        string.IsNullOrWhiteSpace(block.GroupId) ? defaultGroupId : block.GroupId,
+                        groupId,
+                        StringComparison.OrdinalIgnoreCase));
 
-                    block.Props ??= new Dictionary<string, string>();
-                    block.Props["group"] = fallbackId;
-                }
-
-                // The chrome rows are organised like modules, so they move to the fallback group too.
-                foreach (var chrome in _gamingOverlayBlueprint.Chrome)
-                {
-                    if (string.Equals(chrome.GroupId, groupId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        chrome.Props ??= new Dictionary<string, string>();
-                        chrome.Props["group"] = fallbackId;
-                    }
-                }
+                _gamingOverlayBlueprint.Chrome.RemoveAll(chrome =>
+                    string.Equals(chrome.GroupId, groupId, StringComparison.OrdinalIgnoreCase));
 
                 _gamingOverlayBlueprint.Groups = remaining;
             });

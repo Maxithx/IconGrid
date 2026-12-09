@@ -1434,17 +1434,42 @@ namespace IconGrid.Views
             AiSnippetStatusText.Text = string.IsNullOrWhiteSpace(vm.LastAiSnippetGroupName)
                 ? vm.SkinStudioAiSnippetAppliedText
                 : string.Format(vm.SkinStudioAiSnippetAppliedGroupFormat, vm.LastAiSnippetGroupName);
-            LayersList.SelectedItem = null;
+
+            // The imported folder is appended below every module of the standard group, so it ends
+            // up outside the visible part of the layer list. Select it and scroll it into view:
+            // otherwise the import looks like it did nothing even though the group was created.
             Dispatcher.BeginInvoke(
-                new Action(() =>
-                {
-                    if (LayersList != null && LayersList.Items.Count > 0 && LayersList.SelectedItem == null)
-                    {
-                        LayersList.SelectedIndex = 0;
-                    }
-                }),
+                new Action(SelectImportedGroup),
                 System.Windows.Threading.DispatcherPriority.Background);
         }
+
+        /// <summary>
+        /// Selects the layer-panel folder the last import created and scrolls it into view.
+        /// Selecting the folder row also points the canvas at the imported bar, so the design the
+        /// user just imported is what they see (the live in-game overlay is left untouched).
+        /// </summary>
+        private void SelectImportedGroup()
+        {
+            var groupId = ViewModel?.LastAiSnippetGroupId;
+
+            if (LayersList == null || string.IsNullOrWhiteSpace(groupId))
+            {
+                return;
+            }
+
+            var row = LayersList.Items.OfType<OverlayBlock>().FirstOrDefault(block =>
+                block.IsGroupLayer &&
+                string.Equals(block.GroupId, groupId, StringComparison.Ordinal));
+
+            if (row == null)
+            {
+                return;
+            }
+
+            LayersList.SelectedItem = row;
+            LayersList.ScrollIntoView(row);
+        }
+
         // ---------- Overlay as a file (Skin Studio File menu) ----------
 
         /// <summary>Writes the current overlay to a portable .icongrid.json document.</summary>
@@ -1523,6 +1548,11 @@ namespace IconGrid.Views
             }
 
             ShowAiStatus(string.Format(vm.SkinStudioAiSnippetAppliedGroupFormat, vm.LastAiSnippetGroupName));
+
+            // Same feedback as the editor's Apply button: show the folder that was just created.
+            Dispatcher.BeginInvoke(
+                new Action(SelectImportedGroup),
+                System.Windows.Threading.DispatcherPriority.Background);
         }
 
         /// <summary>

@@ -78,6 +78,12 @@ namespace IconGrid.ViewModels
         public string LastAiSnippetGroupName { get; private set; } = string.Empty;
 
         /// <summary>
+        /// Id of the group the last AI import was written into. The Skin Studio selects that
+        /// folder row (and scrolls it into view) so a new group is actually visible after import.
+        /// </summary>
+        public string LastAiSnippetGroupId { get; private set; } = string.Empty;
+
+        /// <summary>
         /// Replaces the active blueprint. Returns false when the JSON cannot be parsed, so the
         /// editor can show a validation message instead of silently resetting the overlay.
         /// </summary>
@@ -609,6 +615,7 @@ namespace IconGrid.ViewModels
             // Activating it is an explicit File menu action.
             SetSkinStudioCanvasGroup(target.Id);
             LastAiSnippetGroupName = target.Name;
+            LastAiSnippetGroupId = target.Id;
             // The document's palette belongs to the group it was imported into, so the standard
             // overlay keeps its own look and switching bars swaps the whole style.
             if (importedSkin != null)
