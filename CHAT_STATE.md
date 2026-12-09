@@ -7,6 +7,9 @@
 2026-12-09
 
 ## Current status
+- ✅ **Hardware: GPU Usage-gauge + ens rækkefølge CPU/GPU** — GPU har nu en **Live Usage**-gauge (binder `SystemMonitor.GpuUsage`).
+  Begge rækker følger nu **Temp → Usage → Clock → (Boost / Hukommelses-clock) → (VRAM) → Spænding → Effekt → Blæser → (Hotspot)**.
+  GPU-farver rettet så de matcher metric: blæser = teal (`FanBrush`), hukommelses-clock = grøn (`ClockBrush`). Deployet 08:01 (DLL 2 339 840 B).
 - ✅ **Ny side: Ressourcer (disk + netværk, Resource Monitor-stil)** — read-only live-overvågning.
   Per-proces disk læs/skriv (WMI `Win32_PerfFormattedData_PerfProc_Process`), per-drev kø/gennemstrømning
   (`Win32_PerfFormattedData_PerfDisk_LogicalDisk`) og aktive TCP-forbindelser + ejer-PID (`GetExtendedTcpTable`).

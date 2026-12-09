@@ -598,6 +598,14 @@
                                                                          Value="{Binding DataContext.SystemMonitor.GpuTemp, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
                                             </Border>
                                             <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="100"
+                                                                         DisplayFormat="0"
+                                                                         Unit="%"
+                                                                         AccentBrush="{StaticResource HardwareGaugeUsageBrush}"
+                                                                         Label="{Binding DataContext.HardwareLiveUsageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuUsage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
                                                 <controls:TelemetryGauge MaxValue="2000"
                                                                          DisplayFormat="0"
                                                                          Unit="MHz"
@@ -609,7 +617,7 @@
                                                 <controls:TelemetryGauge MaxValue="8000"
                                                                          DisplayFormat="0"
                                                                          Unit="MHz"
-                                                                         AccentBrush="{StaticResource HardwareGaugeFanBrush}"
+                                                                         AccentBrush="{StaticResource HardwareGaugeClockBrush}"
                                                                          Label="{Binding DataContext.HardwareMemoryClockLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
                                                                          Value="{Binding DataContext.SystemMonitor.GpuMemoryClock, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}, ConverterParameter=raw}" />
                                             </Border>
@@ -620,6 +628,15 @@
                                                                          AccentBrush="{StaticResource HardwareGaugeUsageBrush}"
                                                                          Label="{Binding DataContext.HardwareVramUsageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
                                                                          Value="{Binding DataContext.SystemMonitor.GpuMemoryUsage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
+                                            </Border>
+                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
+                                                <controls:TelemetryGauge MaxValue="1.2"
+                                                                         DisplayFormat="0.000"
+                                                                         ValueFontSize="13"
+                                                                         Unit="V"
+                                                                         AccentBrush="{StaticResource HardwareGaugeVoltageBrush}"
+                                                                         Label="{Binding DataContext.HardwareGpuVoltageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                         Value="{Binding DataContext.SystemMonitor.GpuVoltage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
                                             </Border>
                                             <Border Style="{StaticResource HardwareGaugeTileStyle}">
                                                 <controls:TelemetryGauge MaxValue="200"
@@ -633,18 +650,9 @@
                                                 <controls:TelemetryGauge MaxValue="2500"
                                                                          DisplayFormat="0"
                                                                          Unit="RPM"
-                                                                         AccentBrush="{StaticResource HardwareGaugeBoostBrush}"
+                                                                         AccentBrush="{StaticResource HardwareGaugeFanBrush}"
                                                                          Label="{Binding DataContext.HardwareGpuFanLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
                                                                          Value="{Binding DataContext.SystemMonitor.GpuFan, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
-                                            </Border>
-                                            <Border Style="{StaticResource HardwareGaugeTileStyle}">
-                                                <controls:TelemetryGauge MaxValue="1.2"
-                                                                         DisplayFormat="0.000"
-                                                                         ValueFontSize="13"
-                                                                         Unit="V"
-                                                                         AccentBrush="{StaticResource HardwareGaugeVoltageBrush}"
-                                                                         Label="{Binding DataContext.HardwareGpuVoltageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
-                                                                         Value="{Binding DataContext.SystemMonitor.GpuVoltage, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource FormattedNumberConverter}}" />
                                             </Border>
                                             <Border Style="{StaticResource HardwareGaugeTileStyle}">
                                                 <controls:TelemetryGauge MaxValue="100"
