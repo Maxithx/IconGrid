@@ -25,11 +25,20 @@ public static class AppTrace
     public static string LogPath { get; } = BuildLogPath();
 
     /// <summary>
-    /// Master-switch marker. The existence of this file disables ALL trace.log
-    /// writes in every IconGrid process (launcher UI, elevated monitor agent,
-    /// resolution service, storage readers). A marker file is used instead of a
-    /// config.json entry because the processes are separate: both observe the
-    /// change within a second, with no restart and no config.json write race.
+    /// Opt-in marker. Trace logging is OFF by default: a process only writes to
+    /// trace.log while this file exists. The user turns diagnostics on from the
+    /// About page (or by creating the file). A marker file is used instead of a
+    /// config.json entry because the processes are separate (launcher UI, elevated
+    /// monitor agent, resolution service): all of them observe the change within a
+    /// second, with no restart and no config.json write race — and a default-off
+    /// switch means the app does not touch the disk at all unless asked to.
+    /// </summary>
+    public static string EnabledMarkerPath { get; } = BuildEnabledMarkerPath();
+
+    /// <summary>
+    /// Legacy "disabled" marker. It is still honoured (a leftover file keeps
+    /// logging off) and is written when the user switches diagnostics off so an
+    /// older IconGrid build in the same AppData folder stays quiet too.
     /// </summary>
     public static string DisabledMarkerPath { get; } = BuildDisabledMarkerPath();
 
@@ -51,10 +60,17 @@ public static class AppTrace
         return Path.Combine(appData, "IconGrid", "trace-logging.disabled");
     }
 
+    private static string BuildEnabledMarkerPath()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return Path.Combine(appData, "IconGrid", "trace-logging.enabled");
+    }
+
     /// <summary>
-    /// True while trace logging is enabled. The state comes from the marker file
-    /// so the launcher and the elevated monitor agent always agree; the marker is
-    /// polled at most once per second, so <see cref="Write"/> stays cheap.
+    /// True only while the user has explicitly enabled trace logging (the
+    /// "enabled" marker exists and no legacy "disabled" marker is left behind).
+    /// Off by default: IconGrid must not write a diagnostics log on its own.
+    /// The marker is polled at most once per second, so <see cref="Write"/> stays cheap.
     /// </summary>
     public static bool IsEnabled
     {
@@ -64,14 +80,14 @@ public static class AppTrace
 
             // A sentinel check (instead of a plain subtraction) avoids an overflow
             // on the very first read: nowTick - long.MinValue wraps negative, which
-            // would keep returning the default "enabled" cache forever.
+            // would keep returning the default cache forever.
             if (_enabledCacheCheckedTick != long.MinValue &&
                 nowTick - _enabledCacheCheckedTick < EnabledCacheTtlMs)
             {
                 return _enabledCache;
             }
 
-            _enabledCache = !File.Exists(DisabledMarkerPath);
+            _enabledCache = File.Exists(EnabledMarkerPath) && !File.Exists(DisabledMarkerPath);
             _enabledCacheCheckedTick = nowTick;
             return _enabledCache;
         }
@@ -79,31 +95,43 @@ public static class AppTrace
 
     /// <summary>
     /// Enables or disables trace logging for every IconGrid process by creating or
-    /// removing the marker file. Returns false when the marker could not be
+    /// removing the marker files. Returns false when the marker could not be
     /// written (e.g. the AppData folder is unavailable).
     /// </summary>
     public static bool SetEnabled(bool enabled)
     {
         try
         {
+            var directory = Path.GetDirectoryName(EnabledMarkerPath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
             if (enabled)
             {
                 if (File.Exists(DisabledMarkerPath))
                 {
                     File.Delete(DisabledMarkerPath);
                 }
+
+                File.WriteAllText(
+                    EnabledMarkerPath,
+                    "Trace logging is enabled. Delete this file to turn it off again." + Environment.NewLine);
             }
             else
             {
-                var directory = Path.GetDirectoryName(DisabledMarkerPath);
-                if (!string.IsNullOrEmpty(directory))
+                if (File.Exists(EnabledMarkerPath))
                 {
-                    Directory.CreateDirectory(directory);
+                    File.Delete(EnabledMarkerPath);
                 }
 
+                // Keep the legacy marker in sync so an older IconGrid build that only
+                // understands "disabled" also stops writing.
                 File.WriteAllText(
                     DisabledMarkerPath,
-                    "Trace logging is disabled. Delete this file to enable it again." + Environment.NewLine);
+                    "Trace logging is disabled. Delete this file and create trace-logging.enabled to enable it." +
+                    Environment.NewLine);
             }
 
             _enabledCache = enabled;

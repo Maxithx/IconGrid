@@ -16,6 +16,9 @@ public static partial class HardwareMonitorAgent
     // The monitor row UI reads this snapshot every two seconds. Capturing it at
     // 1 Hz keeps the data fresh while halving the sensor-hardware cost.
     private const int SnapshotIntervalMs = 1000;
+    // The live snapshot is served from shared memory; the file is only a fallback for the
+    // watchdog heartbeat (30 s stale threshold) and for an older launcher build.
+    private static readonly TimeSpan SnapshotFileWriteInterval = TimeSpan.FromSeconds(10);
     // The FPS state file is only an overlay/UI handoff, not a frame clock. 10 Hz
     // is more than enough; the previous 2 ms interval wrote ~60 files per second
     // and kept a full CPU core busy even while no game was running.
@@ -241,6 +244,9 @@ public static partial class HardwareMonitorAgent
             var hotspotHistory = HotspotHistoryStore.Load(baseDir);
             var hotspotTrend = new List<HotspotTrendPoint>();
             var lastHotspotTrendUtc = DateTime.MinValue;
+            // Timestamp of the last fallback file write (the live snapshot itself is published
+            // to shared memory, not the disk).
+            var lastSnapshotFileWriteUtc = DateTime.MinValue;
             // Seed the game set immediately instead of waiting for native FPS
             // evidence. Without this, starting IconGrid while Explorer is already
             // focused left the GPU at full speed for ~20 s until the first
@@ -619,7 +625,7 @@ public static partial class HardwareMonitorAgent
                 }
 
                 // Write full snapshot to disk
-                WriteSnapshot(statePath, tempPath, snapshot);
+                WriteSnapshot(statePath, tempPath, snapshot, ref lastSnapshotFileWriteUtc);
 
                 // Per-target dedicated VRAM, so it is visible in the trace whether a
                 // target is genuinely using the GPU the way a game does. A shell
@@ -1054,9 +1060,23 @@ exit:
         return null;
     }
 
-    private static void WriteSnapshot(string statePath, string tempPath, HardwareMonitorSnapshot snapshot)
+    private static void WriteSnapshot(string statePath, string tempPath, HardwareMonitorSnapshot snapshot,
+        ref DateTime lastFileWriteUtc)
     {
         var json = JsonSerializer.Serialize(snapshot, JsonOptions);
+
+        // The live snapshot goes to shared memory (RAM only). The file is a slow fallback so
+        // the watchdog heartbeat and an older launcher build keep working: rewriting 32 KB
+        // every second was ~2.7 GB of disk writes per day.
+        MonitorStateChannel.Publish(json, snapshot.CapturedAtUtc);
+
+        var now = DateTime.UtcNow;
+        if (lastFileWriteUtc != DateTime.MinValue && now - lastFileWriteUtc < SnapshotFileWriteInterval)
+        {
+            return;
+        }
+
+        lastFileWriteUtc = now;
         File.WriteAllText(tempPath, json);
         MoveWithRetry(tempPath, statePath);
     }

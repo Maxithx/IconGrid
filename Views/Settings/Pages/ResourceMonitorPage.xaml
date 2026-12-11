@@ -109,6 +109,12 @@
                                     <Setter TargetName="Grip" Property="Background" Value="#2C3238" />
                                     <Setter TargetName="SplitterGrip" Property="Background" Value="#8B949E" />
                                 </Trigger>
+                                <!-- Disabled = the neighbouring pane is collapsed: the divider stays
+                                     visible but must not look draggable. Listed last so it wins. -->
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="Grip" Property="Background" Value="#1B1E22" />
+                                    <Setter TargetName="SplitterGrip" Property="Background" Value="#343A40" />
+                                </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
@@ -191,9 +197,21 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="{Binding ResourceMonitor.DiskCardTitle}" Style="{StaticResource RmCardTitleStyle}" VerticalAlignment="Center" />
-                        <ToggleButton Grid.Column="1" x:Name="DiskProcessesToggle" IsChecked="True"
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock VerticalAlignment="Center"
+                                       FontSize="13"
+                                       Text="{Binding ResourceMonitor.GroupByProgramLabel}"
+                                       Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <ToggleButton Margin="10,0,0,0"
+                                          VerticalAlignment="Center"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          IsChecked="{Binding ResourceMonitor.GroupDiskByProgram}"
+                                          ToolTip="{Binding ResourceMonitor.GroupByProgramLabel}" />
+                        </StackPanel>
+                        <ToggleButton Grid.Column="2" x:Name="DiskProcessesToggle" IsChecked="True"
                                       Style="{StaticResource RmPaneToggleStyle}"
                                       Checked="DiskProcessesToggle_Toggled" Unchecked="DiskProcessesToggle_Toggled" />
                     </Grid>
@@ -223,10 +241,10 @@
                             <ColumnDefinition Width="120" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="{Binding ResourceMonitor.ProcessColumn}" Style="{StaticResource RmTableHeaderStyle}" />
-                        <TextBlock Grid.Column="1" Text="{Binding ResourceMonitor.PidColumn}" Style="{StaticResource RmTableHeaderStyle}" />
-                        <TextBlock Grid.Column="2" Text="{Binding ResourceMonitor.ReadColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" />
-                        <TextBlock Grid.Column="3" Text="{Binding ResourceMonitor.WriteColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" />
-                        <TextBlock Grid.Column="4" Text="{Binding ResourceMonitor.TotalColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" />
+                        <TextBlock Grid.Column="1" Text="{Binding ResourceMonitor.PidInstancesColumn}" Style="{StaticResource RmTableHeaderStyle}" />
+                        <TextBlock Grid.Column="2" Text="{Binding ResourceMonitor.ReadColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" ToolTip="{Binding ResourceMonitor.IoHint}" />
+                        <TextBlock Grid.Column="3" Text="{Binding ResourceMonitor.WriteColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" ToolTip="{Binding ResourceMonitor.IoHint}" />
+                        <TextBlock Grid.Column="4" Text="{Binding ResourceMonitor.TotalColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" ToolTip="{Binding ResourceMonitor.IoHint}" />
                     </Grid>
                     <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <ScrollViewer.Resources>
@@ -248,7 +266,7 @@
                                                 <TextBlock Text="{Binding ProcessName}" Style="{StaticResource RmRowTextStyle}" />
                                                 <TextBlock Text="{Binding Path}" Style="{StaticResource RmRowMetaStyle}" FontSize="11" ToolTip="{Binding Path}" />
                                             </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding Pid}" Style="{StaticResource RmRowMetaStyle}" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding MetaText}" Style="{StaticResource RmRowMetaStyle}" VerticalAlignment="Center" />
                                             <TextBlock Grid.Column="2" Text="{Binding ReadText}" Style="{StaticResource RmRowTextStyle}" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" />
                                             <TextBlock Grid.Column="3" Text="{Binding WriteText}" Style="{StaticResource RmRowTextStyle}" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" />
                                             <TextBlock Grid.Column="4" Text="{Binding TotalText}" Style="{StaticResource RmRowTextStyle}" TextAlignment="Right" VerticalAlignment="Center" />
@@ -336,7 +354,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="{Binding ResourceMonitor.WriteTotalsCardTitle}" Style="{StaticResource RmCardTitleStyle}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="0" Text="{Binding ResourceMonitor.WriteTotalsCardTitle}" Style="{StaticResource RmCardTitleStyle}" VerticalAlignment="Center" ToolTip="{Binding ResourceMonitor.WriteTotalsNote}" />
                         <ToggleButton Grid.Column="1" x:Name="WriteTotalsToggle" IsChecked="True"
                                       Style="{StaticResource RmPaneToggleStyle}"
                                       Checked="WriteTotalsToggle_Toggled" Unchecked="WriteTotalsToggle_Toggled" />
@@ -354,9 +372,9 @@
                             <ColumnDefinition Width="120" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="{Binding ResourceMonitor.ProcessColumn}" Style="{StaticResource RmTableHeaderStyle}" />
-                        <TextBlock Grid.Column="1" Text="{Binding ResourceMonitor.WriteTotalColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" />
-                        <TextBlock Grid.Column="2" Text="{Binding ResourceMonitor.WriteSessionColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" />
-                        <TextBlock Grid.Column="3" Text="{Binding ResourceMonitor.WritePeakColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" />
+                        <TextBlock Grid.Column="1" Text="{Binding ResourceMonitor.WriteTotalColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" ToolTip="{Binding ResourceMonitor.WriteTotalsNote}" />
+                        <TextBlock Grid.Column="2" Text="{Binding ResourceMonitor.WriteSessionColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" ToolTip="{Binding ResourceMonitor.WriteTotalsNote}" />
+                        <TextBlock Grid.Column="3" Text="{Binding ResourceMonitor.WritePeakColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" Margin="0,0,12,0" ToolTip="{Binding ResourceMonitor.WriteTotalsNote}" />
                         <TextBlock Grid.Column="4" Text="{Binding ResourceMonitor.WriteLastSeenColumn}" Style="{StaticResource RmTableHeaderStyle}" TextAlignment="Right" />
                     </Grid>
                     <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

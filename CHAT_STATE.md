@@ -1,149 +1,120 @@
 # IconGrid — Short-term Memory
 
-> **Rewritten 2026-12-09.** Full history lives in `git log` and `.local-state/archive/CHAT_STATE-2026-12-05-full.md`.
+> **Rewritten 2026-12-11.** Full history lives in `git log` and `.local-state/archive/CHAT_STATE-2026-12-05-full.md`.
 > **Rule: rewrite this file every session — never append. Budget ≤120 lines. Numbers must come from the CLI.**
 
 ## Current date
-2026-12-09
+2026-12-11
 
-## Current status
-- ✅ **Hardware: GPU Usage-gauge + ens rækkefølge CPU/GPU** — GPU har nu en **Live Usage**-gauge (binder `SystemMonitor.GpuUsage`).
-  Begge rækker følger nu **Temp → Usage → Clock → (Boost / Hukommelses-clock) → (VRAM) → Spænding → Effekt → Blæser → (Hotspot)**.
-  GPU-farver rettet så de matcher metric: blæser = teal (`FanBrush`), hukommelses-clock = grøn (`ClockBrush`). Deployet 08:01 (DLL 2 339 840 B).
-- ✅ **Ny side: Ressourcer (disk + netværk, Resource Monitor-stil)** — read-only live-overvågning.
-  Per-proces disk læs/skriv (WMI `Win32_PerfFormattedData_PerfProc_Process`), per-drev kø/gennemstrømning
-  (`Win32_PerfFormattedData_PerfDisk_LogicalDisk`) og aktive TCP-forbindelser + ejer-PID (`GetExtendedTcpTable`).
-  Søgefilter pr. tabel (`ICollectionView`), live-sortering, 1,5 s polling kun mens siden er synlig. Nye filer under
-  `Helpers/Monitoring/` + `ViewModels/Settings/ResourceMonitorViewModel.cs` + `Views/Settings/Pages/ResourceMonitorPage.xaml(.cs)`.
-  Sidebar-punkt **`Ressourcer`** (Segoe MDL2-glyph E9D9) med **faner Disk / Netværk** i toppen + 32 lokaliseringsnøgler (626/626 en/da).
-  Siden er nu et fuldhøjde-Grid med **trækbare dividere** (`GridSplitter`) mellem panelerne, og hvert panel kan **foldes
-  sammen/ud** via en chevron i panel-hovedet (sammenklappet panel krymper til titlen og giver pladsen til det andet; pane-højderne
-  styres i page code-behind). Fast panelhøjde + intern scroll, så sektionerne ikke hopper med antallet af processer (som resmon). Build 0/0, arkitektur PASS.
-  Deployet 07:06 (DLL 2 320 896 B) — fold-knapperne fik en `_isReady`-guard, fordi `IsChecked="True"` udløser
-  `Checked` under XAML-load og gav en `NullReferenceException` i `ApplyPaneState` (navngivne elementer endnu ikke wired).
-  **Mangler:** per-proces netværks-*hastighed* (B/sek) kræver ETW Kernel-Network
-  (næste fase) — TCP-listen viser forbindelser + fjernværter, ikke bytes.
-- ✅ **"Skriver mest over tid" (Disk-fanen):** tredje sammenklappelige panel med pr. program **Skrevet i alt · Denne session · Sidst set**.
-  Kumulativ `GetProcessIoCounters`-delta pr. PID akkumuleres pr. exe og **persisteres** i `%APPDATA%\IconGrid\disk-write-totals.json`
-  (flush ~30 s + ved Stop), så totaler overlever genstart og inkluderer lukkede programmer. Noten er flyttet ind i indholdet, så alle
-  foldede panel-hoveder er én linje = samme højde; **Nulstil historik** er nu en rigtig accent-knap nederst i sektionen. 632/632 en/da.
-  Deployet 07:39 (DLL 2 338 304 B) — dividerne bruger Skin Studio-grebet; ny **"Spids"/"Peak" (max B/s)**-kolonne, og
-  statuslabel rettet fra "disk-I/O" til **"I/O"** (tælleren er al proces-I/O, inkl. netværk/pipes). 
-  Forbehold: måles kun mens IconGrid kører, og tal = al I/O (alle drev), ikke kun SSD. **Næste fase:** per-fil ETW (Kernel-File).
-- ✅ **Live-tabellerne "hopper" ikke længere (resmon-adfærd):** stabil rækkefølge (ingen live-sortering pr. tick) og **10 s grace**,
-  så en proces der bliver stille bliver stående med 0 B/s et stykke tid og først derefter fjernes. Gælder både Disk- og
-  Netværk-fanens proces-tabeller. Desuden 8 px højre-luft på tabelindhold + headere, så scrollbars ikke rører teksten.
-  Deployet 07:53 (DLL 2 339 840 B).
-- ✅ **Canvas-zoom på Skin Studio (0.7.0-beta.7)** — 50–300 % i trin på 25 %
-  (10 % pr. mushjul): `−` / `<pct> %` (klik = 100 %) / `+` i canvas-toolbaren, **3 punkter i Vis-menuen**
-  (Zoom ind · Zoom ud · Faktisk størrelse), **musehjulet zoomer direkte** over arbejdsområdet
-  (Ctrl+hjul gør præcis det samme), **Ctrl+0 / Ctrl+±** via window-PreviewKeyDown (virker uanset fokus i
-  settings-vinduet). Panorering sker med scrollbarerne. Zoomen er view-state og persisteres ikke.
-- ✅ **Canvas-viewport udtrukket til `Controls/Common/SkinStudioCanvasViewport`** (401 XAML + 521 cs):
-  toolbar (File/Edit/View/Group), zoombart canvas med gruppe-barer, flytbar værktøjsrail og statuslinje.
-  Siden ejer stadig modulbibliotek, lag-liste og egenskabspaneler; alt der kræver dem meldes tilbage som
-  events (`ModuleDropped`, `GroupSelectionRequested`, `ToggleLockRequested`, `DeleteLayerRequested`,
-  `SaveOverlayFileRequested`, `OpenOverlayFileRequested`).
-- ✅ **Ejerskab efter flytning:** `SkinStudioPage.xaml.cs` **1703 → 1364** linjer, `SkinStudioPage.xaml`
-  **1024 → 708**. Tolerancen er **reduceret** (1364), ikke resolved — den kræver lag-panelet ud også.
-- ✅ **Vandret scrollbar i canvas-bunden fikset (globalt):** de delte scrollbar-styles havde kun en
-  lodret template (Track stod lodret → thumb kollapsede til en prik). `SettingsPageScrollBarStyle` har nu
-  `Orientation="{TemplateBinding Orientation}"` på Track + en `Horizontal`-trigger, og den nye
-  `SettingsPageScrollBarHorizontalTemplate` deles med den hidtil ubrugte
-  `SettingsPageScrollBarHorizontalStyle`. Gælder alle settings-sider, ikke kun Skin Studio.
-- ✅ **CPU-sektionen har nu samme telemetri som GPU'en:** to nye chips **Effekt** (W) og **Blæser** (RPM).
-  Data tilføjet hele kæden: `HardwareSnapshotCollector` (`CaptureCpuPower` = CPU'ens egen Power-sensor,
-  "Package" prioriteret; `CaptureCpuFan` = Super I/O **sub-hardware** under Motherboard, "CPU"-kanal
-  prioriteret, ellers hurtigste kanal) → `HardwareMonitorSnapshot.CpuPower/CpuFan` →
-  `SystemMonitor.CpuPower/CpuFan` → HardwarePage. Verificeret live i `monitor-state.json`
-  (`"cpuPower":"38 W"`, `"cpuFan":"846 RPM"`).
-- ✅ **CPU "Live clock" er nu virkelig live:** LHM's aggregat-sensor **"Core Max"** rapporterer den
-  *ratede* boost (4,20 GHz = Ryzen 5 3600's max), så tallet stod stille uanset belastning. Nu bruges
-  **gennemsnittet af per-core "Core #n"**-sensorerne (aggregater/bus speed udeladt), med den gamle
-  prioritering som fallback. Verificeret mod `monitor-state.json`: 2,1–2,4 GHz @ ~8 % last →
-  2,9 GHz @ ~40 % last (CPU-effekt 38 → 67 W). CPU-kortets titel viser stadig "@ 4.20 GHz" = spec/boost.
-- ✅ **Telemetri-skiftet er nu en toggle-switch** (samme `ToggleSwitchStyle` som Startside: label + "Slået
-  til/fra" + knob) **placeret øverst til venstre** på Hardware-siden i stedet for en afkrydsningsboks —
-  stadig bundet til `HardwareGaugeTelemetry`. De faste tekstbredder i den delte style (46/32 px) er gjort
-  indholdsstyrede, så "Slået til" ikke længere står med store huller (gælder alle switches i appen).
-- ✅ **Dæmpet gauge-palet:** farverne er ~20–25 % mindre mættede og samlet som brushes i
-  `HardwarePageResources.xaml` (`HardwareGaugeTemp/Usage/Clock/Boost/Voltage/Power/Fan/HotspotBrush`), så
-  en justering er ét sted i stedet for 15 literaler. Gløden følger automatisk den dæmpede farve.
-- ✅ **Gauge-rækkerne er responsive:** `UniformGrid` (7/8 kolonner) kunne ikke ombryde → skiftet til
-  `WrapPanel ItemWidth="112"` på både CPU og GPU, så gauges wrapper til næste række på smalle vinduer
-  (verificeret: 136 px → 272 px højde ved 760 px vindue = 2 rækker). `HardwareGaugeTileStyle` har fået
-  bund-margin 8, så rækkerne ikke rører hinanden.
-- ✅ **Skift mellem gauge og klassisk telemetri (CPU + GPU):** en `CheckBox` øverst på Hardware-siden
-  (`HardwareGaugeTelemetry`, persisteret i config) skifter begge kort mellem gauge-rækken og de gamle
-  metric-chips. GPU har fået sin egen gauge-række (8 gauges: temp · clock · hukommelses-clock · VRAM ·
-  effekt · blæser · spænding · hotspot); CPU-rækken er de 7 gauges. Chips-visningen er uændret og stadig
-  standard-alternativet. Nøgle: `HardwareGaugeTelemetryLabel`. Verificeret i harness: 15 gauges
-  (7 + 8), visibility skifter korrekt frem og tilbage, `gauge-gpu-preview.png` renderer rækken.
-- ✅ **CPU-telemetri som gauge-række (design-mockup):** den store ring er fjernet og erstattet af
-  **7 kompakte gauges** i ét `UniformGrid Columns="7"` i CPU-kortet: temp · usage · clock · boost ·
-  spænding · effekt · blæser. Nyt kontrol `Controls/Common/TelemetryGauge.xaml(.cs)` (88 px ring,
-  8 px stroke, rund arc fra kl. 12 + glød, tal/enhed i midten, label under).
-  **Faste farver pr. metric** (grøn/blå/grøn/lilla/amber/orange/teal) — tema-farver er bevidst ude af
-  gauge-telemetrien; kun ringens spor og tal-tema følger lys/mørk tema. `Value`, `MaxValue`,
-  `DisplayFormat`, `ValueFontSize`, `Unit`, `Label`, `AccentBrush` er dependency properties.
-  Kerner/tråde er nu **pills** ved modelnavnet i stedet for chips. Værdierne kommer fra
-  `FormattedNumberToDoubleConverter` ("43°C"→43, "856 MHz"→0,856). Verificeret i smoke-harness
-  (`hardware`-mode): 7 gauges fundet med korrekte labels/enheder, `gauge-preview.png` (rækken) og
-  `gauge-closeup.png` matcher mockup'et.
-  **Gløden er dæmpet** (blur 10→6, opacity 0,65→0,35) og gjort justerbar via `GlowBlurRadius`/`GlowOpacity`
-  på kontrolen; sammenligningen (0,65/10 · 0,35/6 · 0,15/4) ligger i `.local-state\gauge-glow-comparison.png`.
-  **Spor og bue er nu pixel-identiske:** begge tegnes som `Path` fra samme center/radius (44 / 38) i kode —
-  før blev sporet tegnet med et `Ellipse`-element, hvis layout-boks kunne ramme ±0,5 px forskelligt.
-  4x-bevis: `.local-state\gauge-closeup.png`.
-- ✅ **Chip-rækkerne fik lodret luft:** `HardwareMetricTileStyle` havde kun vandret margin, så GPU'ens
-  anden række (Spænding/Hotspot) rørte rækken ovenover. Nu `Margin="0,0,10,10"` + de to
-  "sidste chip"-overrides sat til `0,0,0,10`.
-- ✅ **Lokalisering:** 4 zoom-nøgler (`SkinStudioZoom*`) + 2 CPU-nøgler (`HardwareCpuPowerLabel`,
-  `HardwareCpuFanLabel`) → **594 en / 594 da**.
-- ✅ Verifikation: build 0/0, `node tools\mcp-notes-server\src\cli.mjs` = PASS, smoke-harness
-  (`help-smoke import-ui`) renderer siden + importerer uden XamlParseException.
-- App: **0.7.0-beta.7**, deployet til `C:\IconGrid` (SHA256 `40df8ff3…`, build = deploy).
+## Current status — disk-skrivninger skåret ned (~8×)
+
+Målt FØR: `monitor-state.json` = **32.187 B hver sekund** (≈ 2,7 GB/døgn) + `trace.log` der voksede
+ukontrolleret (5 linjer/s mens launcheren var peek-skjult, og 4 skrivestier omgik både
+`trace-logging.disabled` og 10 MB-loftet). Målt EFTER: **~3,8 KB/s for hele IconGrid** (begge
+processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10. s.
+
+- ✅ **Trace-logging er nu opt-in (fra som standard)** — `Helpers/Logging/AppTrace.cs` kræver
+  `%APPDATA%\IconGrid\trace-logging.enabled`; den gamle `trace-logging.disabled` respekteres stadig
+  og skrives når brugeren slår fra. `SetEnabled` opretter/sletter begge markører.
+- ✅ **Alle 4 direkte `File.AppendAllText`-skrivere er rutet gennem `AppTrace.Write`**
+  (`LauncherWindowModeController` PeekZone/SlideAnim/SlidePeek/SlideVisible,
+  `GamingOverlayWindow.LogTrace`, `LauncherItemLaunchManager.WriteTrace`), så disable-markøren og
+  10 MB-trimningen virker overalt. `[PeekZone]` logges nu kun ved tilstands-skift + 5 s heartbeat;
+  overlayets `LocationChanged` maks. 1×/s.
+- ✅ **Monitor-state går over shared memory** — ny `Helpers/Hardware/MonitorStateChannel.cs`
+  (`Local\IconGrid.MonitorState.Live`, sequence-lock, 256 KB payload). Agenten publicerer 1 Hz i RAM
+  og skriver filen kun hvert **10. s** (`SnapshotFileWriteInterval`) som watchdog-heartbeat +
+  fallback for ældre builds. Læsere: `SystemMonitor.ReadHardwareSnapshot` (nu 1 linje →
+  `MonitorStateChannel.TryReadSnapshot`), `HardwareHotspotSection.RefreshFromState`,
+  `GpuTuningHostBase.RefreshHotspot`. `HardwareSnapshotMaxAge` 10 → 15 s (skal være > fil-intervallet).
+  Verificeret live: MMF `magic=0x49474D53`, payload `captured/cpuTemp/gpuTemp/disks/trend` korrekt;
+  `monitor-state.json` mtime hoppede kun ~2 gange pr. 20 s.
+- ✅ **`config.json` coalesces + dedupes** — `SaveSettingsToConfig` skriver maks. 1×/500 ms med en
+  afsluttende skrivning (`FlushPendingSettingsSave` kaldes i `MainWindow.Window_Closing`), og
+  `ConfigManager.SaveConfig` springer over når JSON er identisk med det der ligger på disken
+  (verificeret mod filen, så en anden IconGrid-proces' ændring ikke overskrives). Før: 102 settere
+  skrev 25 KB + temp + `File.Replace` pr. slider-tick.
+- ✅ **`disk-write-totals.json` er afskaffet** — `DiskWriteTotalsTracker` bruger nu **Windows' egen
+  kumulative `GetProcessIoCounters`** (samme tal som Task Manager viser) + session-delta i RAM.
+  Ingen persistering; den gamle fil er slettet fra `%APPDATA%`. Noten på Ressourcer-siden er
+  opdateret (en+da) til at sige at tallene læses live fra Windows.
+- ✅ Dokumentation: `README.md` + `PROJECT_STRUCTURE.md` opdateret (Resources, runtime-data, `trace.log`
+  off by default, `MonitorStateChannel`).
+- ✅ Verifikation: build 0/0 efter hvert skridt, `node tools\mcp-notes-server\src\cli.mjs` = **PASS**,
+  deployeret til `C:\IconGrid` (SHA256 `DA809E30…`, build = deploy). Ressource-siden er
+  render-verificeret i `.local-state\help-smoke` (`resources`-mode): grupperet/per-PID, knob-switch,
+  label-farve i **begge** temaer (#94A3B8 mørk / #3F3F46 lys) og per-drev-skrivning (78 MB/s) → PASS.
+- ✅ **"Processer med diskaktivitet" grupperes nu pr. program** — Chromium/svchost/Code kører
+  mange processer (målt her: 31× brave.exe, 88× svchost, 14× Code), så tabellen viste samme navn
+  10+ gange. Rækkerne er nøglet på **programnavn** med summeret læse/skrive og "N processer" i
+  PID-kolonnen (header = "PID / antal"); en **knob-switch** (`ToggleSwitchStyle`, som Startside/
+  Hardware) i panel-hovedet slår tilbage til per-PID-visning. Labelen binder til temaets
+  `SettingsSubtextForeground` (rettet: den viste sort tekst på mørkt tema — nu #94A3B8 i mørkt,
+  #3F3F46 i lyst, verificeret i smoke-harnesset). Valget gemmes ikke (ingen config-skrivning).
+  3 nye lokaliseringsnøgler → **636 en / 636 da**.
+- ⏳ **Mangler bruger-test** — se "Afventer bruger-test".
+
+## Målinger (denne session)
+- `monitor-state.json`: før 32.187 B @ 1 Hz ≈ 2,7 GB/døgn → nu kun hvert 10. s (live-data i RAM)
+- IconGrid I/O (idle) **~3,8 KB/s** (før ≥32 KB/s) · `trace.log` 0 B vækst
+
+
+
+## Brave/SSD-analyse (2026-12-11)
+- **"Skrivning/I alt" er process-I/O (filer + pipes + netværk), ikke SSD-skrivning.** Målt over 60 s
+  med 8 faner + YouTube: Brave 58,5 MB "write" — heraf renderer 38,9 MB ↔ GPU-proces 42 MB read (IPC),
+  netværk 19,6 MB — mens **hele C: kun skrev 12,6 MB** og Braves profil voksede **566 KB**.
+  YouTubes 4,97 GB "skrevet i alt" ≈ selve video-streamen (~11 Mbps i en time).
+- **Drev-tabellen viste altid 0 B/s:** `Win32_PerfFormattedData_PerfDisk_LogicalDisk` giver 0 for
+  DiskRead/WriteBytesPerSec + PercentIdleTime her. `LogicalDiskActivityReader` bruger nu **raw + delta**
+  (PercentDiskTime i 100-ns-enheder, CurrentDiskQueueLength) → verificeret 78 MB/s i harnesset.
+- ✅ **Pane-divideren er altid synlig (8 px) OG trækbar** — også når en pane er foldet sammen: deltaet fordeles mellem de to synlige paneler (custom `DragDelta`; Auto-rækken røres ikke og GridSplitter's egen resize nulstilles). Harness-verificeret.
+- **UI forklarer tallene + "Nulstil historik" virker:** tooltips (`ResourceMonitorIoHint` /
+  `ResourceMonitorWriteTotalsNote`) med YouTube-eksemplet; reset bruger nu et **offset pr. program**
+  (`CumulativeBytes - ResetOffset`), så rækkerne nulstilles i stedet for at springe tilbage til
+  livstidstallene. Harness: 396,7 MB → 0 rækker → 4.194.304 B efter en 4 MB testskrivning.
 
 ## Architecture status (maskin-verificeret — kør selv `node tools\mcp-notes-server\src\cli.mjs`)
-- 204 `.cs`-filer scannet · **0 violations** · 3 dokumenterede tolerancer (review 2026-12-31):
-  `MainViewModel.cs` 2170/1200 · `SkinStudioPage.xaml.cs` 1364/1364 · `SystemMonitor.cs` 1328/1000
-  (hævet fra 1321 med 7 linjer til CPU-effekt/blæser — næste skridt er stadig FPS-udtrækket)
-- Version `0.7.0-beta.7` konsistent (AssemblyInfo.cs + README.md)
-- Lokalisering **594 en / 594 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
+- 215 `.cs`-filer scannet · **0 violations** · 3 dokumenterede tolerancer (review 2026-12-31):
+  `MainViewModel.cs` 2170/2170 · `SkinStudioPage.xaml.cs` 1364/1364 · `SystemMonitor.cs` **1305/1328**
+  (faldt fra 1340 da snapshot-læsningen flyttede til `MonitorStateChannel`)
+- Version `0.7.0-beta.7` konsistent (AssemblyInfo.cs + README.md) — **ingen version bump** denne session
+- Lokalisering **637 en / 637 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
 
 ## Working tree
-- **Committet + pushet:** `236c1bb` *Hardware: gauge telemetry for CPU and GPU with a display switch*
-  (18 filer, +904/−43) — pre-commit hook = PASS, `main` = `origin/main`.
-  Forrige: `a0ffdca` (Skin Studio zoom + canvas viewport).
-- Kun denne `CHAT_STATE.md`-opdatering står lokalt bagefter (ikke committet).
+- **Ikke committet** (18 filer): `Helpers/Logging/AppTrace.cs`, `Helpers/Hardware/MonitorStateChannel.cs`
+  (ny), `Helpers/Hardware/HardwareMonitorAgent.cs`, `Helpers/Launcher/LauncherWindowModeController.cs`,
+  `Helpers/Launcher/SystemMonitor.cs`, `Helpers/Monitoring/DiskWriteTotalsTracker.cs`,
+  `Helpers/Settings/ConfigManager.cs`, `Helpers/Settings/LocalizationHelper.cs`,
+  `ViewModels/MainViewModel.Settings.cs`, `ViewModels/Launcher/LauncherItemLaunchManager.cs`,
+  `ViewModels/Settings/ResourceMonitorViewModel.cs`, `Views/Launcher/GamingOverlayWindow.xaml.cs`,
+  `Views/Launcher/MainWindow.xaml.cs`, `Views/Settings/Pages/HardwareHotspotSection.xaml.cs`,
+  `Views/Settings/Pages/GpuTuningHostBase.Overview.cs`, `README.md`, `PROJECT_STRUCTURE.md`, denne fil.
+- Spørg ALTID før commit/push (AGENT.md).
 
-## Good next steps
-1. **Bruger-test af zoom** i Skin Studio: mushjul (zoomer nu uden Ctrl), `−`/`%`/`+`, Ctrl+0 og
-   Vis-menuen; zoom ind/ud må ikke ændre barernes position (træk i en bar ved 200 % for at bekræfte
-   koordinaterne). Panorering = scrollbarerne.
-2. **Fuldfør tolerance-oprydningen for Skin Studio:** udtræk lag-listen + dens drag/drop til
-   `Controls/Common/SkinStudioLayerPanel` (så `SkinStudioPage.xaml.cs` kommer under 1200 og tolerancen
-   kan fjernes helt).
-3. Ryd de to øvrige tolerancer: split `SystemMonitor` (FPS-state ud) og `MainViewModel` i selvstændige
-   refactor-sessioner.
-4. **Fase 3 (FTS5-hukommelse) er bevidst udskudt** — grep + `index.md` er rigeligt indtil korpus vokser.
-5. **CPU tuning/undervolt er bevidst udskudt (2026-12-09)** — analyse + de fire muligheder ligger i
-   `.local-state/topics/cpu-tuning.md` (ingen officiel AMD-API på Windows; Curve Optimizer findes ikke
-   på Zen 2). Tag den op igen når brugeren efterspørger det — start med A (powercfg) + B (guide).
+## Afventer bruger-test (kør fra `C:\IconGrid`)
+1. **Monitor-rækken** (live CPU/GPU-temp via shared memory, også efter watchdog-genstart) og
+   **Hardware-siden** (hotspot-graf/historik + SMART-disklisten) skal vise data som før.
+3. **Ressourcer → Disk**: "Programmer der skriver mest" skal vise totaler fra Windows; **Nulstil
+   historik** nulstiller kun sessionen (intet gemmes længere). "Gruppér pr. program" fra/til virker.
+   **Drev-tabellen skal vise rigtige tal** (før altid 0 B/s): C: skal vise skrivning når noget skriver.
+   Dividerne skal blive stående **og kunne trækkes**, også når "Diskkø og gennemstrømning" er foldet sammen.
+4. **Debug/Test (About)**: trace til → `trace.log` vokser, fra → den står stille. Slider-træk i settings
+   må ikke skrive `config.json` pr. tick, men slutværdien skal være gemt efter app-luk.
 
-## Afventer bruger-test
-- **Skin Studio zoom** (`−`/`%`/`+`, Ctrl+hjul, Ctrl+0, 3 punkter i Vis-menuen) + at Fil/Rediger/
-  Vis/Gruppe-menuen og værktøjsrailen stadig opfører sig som før flytningen til det nye control.
-- Hardware-siden + GPU Tuning-siden (XAML-rødder ændret; runtime ikke klik-testet).
-- PoE-overlay skal vise ~1700 MHz mens spillet har fokus (GPU-tuning).
-- Launcher-menuer/drag&drop/layout + Gaming Overlay-siden (toggles, placering, størrelse).
-
-## Session journal
-- 2026-12-09: canvas-zoom + udtræk af `SkinStudioCanvasViewport` (detaljer i `.local-state/sessions/2026-12-09.md`).
+## Gode næste skridt (hvis mere skal skæres)
+1. **`fps-state.json` 10 Hz under spil** (≈1,7 KB/s + 600 renames/min): læs FPS fra native-agentens
+   shared memory (`NativeFpsSharedMemory.TryRead`) i `SystemMonitor` og skriv filen kun som fallback.
+2. **Heartbeat uden indhold**: watchdogen (30 s-grænse) kan læse `CapturedTicks` fra
+   `MonitorStateChannel` i stedet for fil-mtime → `monitor-state.json` kan skrives sjældnere (fx 60 s).
+3. **`items.json` 890 KB** pr. ikonændring: `WriteIndented = false` (~−15 %) + coalesce som config.
+4. `gpu-power-saving-state.json` skrives periodisk ved lav-last — undersøg om den kun skal skrives ved
+   egentlige profilskift. Fjern samtidig `SystemMonitor`-tolerancen (1305/1328); `MainViewModel` og
+   `SkinStudioPage` kræver egne refactor-sessions.
 
 ## Memory layout (gældende)
 - `CHAT_STATE.md` = NU (denne fil, ≤120 linjer, overskrives)
 - `.local-state/topics/<emne>.md` = varig viden, front-matter + `last_verified`, overskrives
 - `.local-state/sessions/YYYY-MM-DD.md` = journal pr. dag (append-only, ≤300 linjer)
-- `.local-state/archive/` = komprimeret historik · `.local-state/index.md` = genereret indeks
-- Ingen `next-session-*.md` filer — åbent arbejde hører i `TODO.md` eller her.
+- `.local-state/archive/` = komprimeret historik · `.local-state/index.md` = genereret indeks · ingen `next-session-*.md` (åbent arbejde i `TODO.md`/her)
+

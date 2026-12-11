@@ -103,14 +103,16 @@ namespace IconGrid.Views
                     new ConfigManager().BaseDirectory,
                     "monitor-state.json");
 
-                if (!File.Exists(path))
+                // Shared memory first (the agent no longer rewrites the 32 KB file every
+                // second); the file is the fallback for an older agent build.
+                var json = MonitorStateChannel.TryReadJson(path);
+                if (json == null)
                 {
                     ShowNoData(viewModel);
                     return;
                 }
 
-                var snapshot = JsonConvert.DeserializeObject<HardwareMonitorSnapshot>(
-                    File.ReadAllText(path));
+                var snapshot = JsonConvert.DeserializeObject<HardwareMonitorSnapshot>(json);
                 Update(viewModel, snapshot);
             }
             catch

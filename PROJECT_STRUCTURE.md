@@ -151,6 +151,7 @@ Helpers\
     ├── HardwareOverviewCache.cs          # Shared startup-loaded hardware overview
     ├── HardwareVendorLogoCache.cs        # Frozen embedded vendor logos (preloaded)
     ├── HardwareMonitorAgent.cs           # Elevated worker (--monitor-agent)
+    ├── MonitorStateChannel.cs            # Live snapshot via shared memory (no disk writes)
     ├── HardwareMonitorTaskManager.cs     # Scheduled task lifecycle ("IconGrid Monitor")
     ├── HardwareSnapshotCollector.cs
     ├── NativeFpsAgentRunner.cs, NativeFpsAgentState.cs, NativeFpsSharedMemory.cs
@@ -167,7 +168,7 @@ Helpers\
 │   ├── LogicalDiskActivityReader.cs  # Per-volume queue/throughput (…PerfDisk_LogicalDisk)
 │   ├── TcpConnectionReader.cs        # Active TCP connections + owning PID (GetExtendedTcpTable)
 │   ├── ProcessIoReader.cs            # Cumulative per-process write bytes (GetProcessIoCounters)
-│   ├── DiskWriteTotalsTracker.cs     # Accumulated per-program writes over time (persisted JSON)
+│   ├── DiskWriteTotalsTracker.cs     # Per-program writes from Windows' cumulative I/O counter (memory only)
 │   └── ProcessLookup.cs              # PID → name/path cache
 ├── Launcher\                         # Launcher runtime behaviour (window/state/telemetry)
 │   ├── DevOverlayController.cs           LayoutMenuController.cs
@@ -387,6 +388,11 @@ verified good/bad patterns for this machine.
 
 User data lives in `%APPDATA%\IconGrid`: `config.json`, `items.json`, `monitor-state.json`,
 `fps-state.json`, `native-fps-state.json`, `external-games.json`, `trace.log`, `error.log` and `IconPack\`.
+
+`monitor-state.json` is no longer the live channel: the elevated agent publishes the snapshot
+into the `Local\IconGrid.MonitorState.Live` shared-memory buffer and only rewrites the file
+every 10 s (watchdog heartbeat + fallback for an older launcher build). `trace.log` is created
+only after the user enables diagnostics (`trace-logging.enabled` marker); it is off by default.
 
 ## Ignored / local-only paths
 

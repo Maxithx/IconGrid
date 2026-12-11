@@ -7,6 +7,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using IconGrid.Helpers.Logging;
 using IconGrid.ViewModels;
 using Forms = System.Windows.Forms;
 
@@ -38,6 +39,13 @@ namespace IconGrid.Helpers
         private double? _originalTop;  // saved position before peek (DIP), used to restore; null = not saved
         private double? _preGameTop;   // window position BEFORE game-hide (DIP). Separate from _originalTop
                                        // because auto-hide may have already saved the peek position there.
+
+        // The proximity timer runs five times per second while the launcher is peek-hidden.
+        // Logging every tick wrote around 100 MB/day to trace.log, so the diagnostic line is
+        // only emitted on a state change plus a slow heartbeat.
+        private DateTime _lastPeekTraceUtc = DateTime.MinValue;
+        private bool? _lastPeekTraceInZone;
+        private static readonly TimeSpan PeekTraceHeartbeat = TimeSpan.FromSeconds(5);
 
         // Win32 interop for getting the actual rendered window position.
         // _window.Left/Top/Width are NOT updated during WPF animations
@@ -444,19 +452,20 @@ namespace IconGrid.Helpers
 
         private void TraceProximityTick(System.Drawing.Point cursor, double topEdgeDip, double zoneLeftDip, double zoneRightDip, double dpiScale, bool inZone)
         {
-            try
+            // State changes and a 5 s heartbeat only: see the field comment above.
+            var stateChanged = _lastPeekTraceInZone != inZone;
+            if (!stateChanged && DateTime.UtcNow - _lastPeekTraceUtc < PeekTraceHeartbeat)
             {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                var folder = System.IO.Path.Combine(appData, "IconGrid");
-                System.IO.Directory.CreateDirectory(folder);
-                var logPath = System.IO.Path.Combine(folder, "trace.log");
-                var line = $"[{DateTime.Now:HH:mm:ss.fff}] [PeekZone] cursor=({cursor.X:F0},{cursor.Y:F0}) dpiScale={dpiScale:F2} topEdgeDip={topEdgeDip:F0} zoneDip=({zoneLeftDip:F0}-{zoneRightDip:F0}) winDip=({_window.Left:F0},{_window.Width:F0}) peekHeight={_peekHeight:F0} inZone={inZone} isPeekBottom={_isPeekAtBottom} isHidden={_isHidden}{Environment.NewLine}";
-                System.IO.File.AppendAllText(logPath, line);
+                return;
             }
-            catch
-            {
-                // ignore logging failures
-            }
+
+            _lastPeekTraceUtc = DateTime.UtcNow;
+            _lastPeekTraceInZone = inZone;
+
+            AppTrace.Write(
+                $"[PeekZone] cursor=({cursor.X:F0},{cursor.Y:F0}) dpiScale={dpiScale:F2} topEdgeDip={topEdgeDip:F0} " +
+                $"zoneDip=({zoneLeftDip:F0}-{zoneRightDip:F0}) winDip=({_window.Left:F0},{_window.Width:F0}) " +
+                $"peekHeight={_peekHeight:F0} inZone={inZone} isPeekBottom={_isPeekAtBottom} isHidden={_isHidden}");
         }
 
         /// <summary>
@@ -824,45 +833,20 @@ namespace IconGrid.Helpers
 
         private void TraceSlideAnimation(double fromDip, double toDip)
         {
-            try
-            {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                var folder = System.IO.Path.Combine(appData, "IconGrid");
-                System.IO.Directory.CreateDirectory(folder);
-                var logPath = System.IO.Path.Combine(folder, "trace.log");
-                var line = $"[{DateTime.Now:HH:mm:ss.fff}] [SlideAnim] from={fromDip:F1} to={toDip:F1} delta={toDip - fromDip:F1}{Environment.NewLine}";
-                System.IO.File.AppendAllText(logPath, line);
-            }
-            catch { /* ignore */ }
+            AppTrace.Write($"[SlideAnim] from={fromDip:F1} to={toDip:F1} delta={toDip - fromDip:F1}");
         }
 
         private void TraceSlideToPeek(double originalTopDip, double targetTopDip, bool isPeekBottom)
         {
-            try
-            {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                var folder = System.IO.Path.Combine(appData, "IconGrid");
-                System.IO.Directory.CreateDirectory(folder);
-                var logPath = System.IO.Path.Combine(folder, "trace.log");
-                var dpi = GetWindowDpiScale();
-                var line = $"[{DateTime.Now:HH:mm:ss.fff}] [SlidePeek] originalTopDip={originalTopDip:F1} targetTopDip={targetTopDip:F1} isPeekBottom={isPeekBottom} dpiScale={dpi:F2} winHeight={_window.Height:F1} winTop={_window.Top:F1}{Environment.NewLine}";
-                System.IO.File.AppendAllText(logPath, line);
-            }
-            catch { /* ignore */ }
+            var dpi = GetWindowDpiScale();
+            AppTrace.Write(
+                $"[SlidePeek] originalTopDip={originalTopDip:F1} targetTopDip={targetTopDip:F1} " +
+                $"isPeekBottom={isPeekBottom} dpiScale={dpi:F2} winHeight={_window.Height:F1} winTop={_window.Top:F1}");
         }
 
         private void TraceSlideToVisible(double restoreTopDip)
         {
-            try
-            {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                var folder = System.IO.Path.Combine(appData, "IconGrid");
-                System.IO.Directory.CreateDirectory(folder);
-                var logPath = System.IO.Path.Combine(folder, "trace.log");
-                var line = $"[{DateTime.Now:HH:mm:ss.fff}] [SlideVisible] restoreTopDip={restoreTopDip:F1}{Environment.NewLine}";
-                System.IO.File.AppendAllText(logPath, line);
-            }
-            catch { /* ignore */ }
+            AppTrace.Write($"[SlideVisible] restoreTopDip={restoreTopDip:F1}");
         }
     }
 }

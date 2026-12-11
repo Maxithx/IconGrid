@@ -29,6 +29,23 @@ public sealed class DiskActivityRow : INotifyPropertyChanged
     public string ProcessName { get; private set; }
     public string Path { get; private set; }
 
+    /// <summary>
+    /// Text for the second column: the PID in per-process mode, or "N processes" when the
+    /// rows are grouped per program (one program can own dozens of PIDs).
+    /// </summary>
+    public string MetaText { get; private set; } = string.Empty;
+
+    public void UpdateMeta(string text)
+    {
+        if (MetaText == text)
+        {
+            return;
+        }
+
+        MetaText = text;
+        Raise(nameof(MetaText));
+    }
+
     /// <summary>Last time this process showed real disk activity (used to keep idle rows on screen briefly).</summary>
     public DateTime LastActiveUtc { get; set; }
 
@@ -305,6 +322,8 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
     private readonly ProcessIoReader _ioReader = new();
     private readonly DiskWriteTotalsTracker _writeTotals = new();
     private readonly Dictionary<int, DiskActivityRow> _diskByPid = new();
+    private readonly Dictionary<string, DiskActivityRow> _diskByName = new(StringComparer.OrdinalIgnoreCase);
+    private bool _groupDiskByProgram = true;
     private readonly Dictionary<string, LogicalDiskRow> _volumeByName = new();
     private readonly Dictionary<int, NetworkProcessRow> _networkByPid = new();
     private readonly Dictionary<string, DiskWriteTotalRow> _writeRowsByName = new(StringComparer.OrdinalIgnoreCase);
@@ -388,9 +407,6 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
         _timer.Stop();
         _timer.Tick -= OnTimerTick;
         _timer = null;
-
-        // Persist accumulated write totals when the page is left.
-        _writeTotals.Flush();
     }
 
     private async void OnTimerTick(object? sender, EventArgs e) => await RefreshAsync();
@@ -431,6 +447,12 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
 
     private void ApplyDisk(IReadOnlyList<ProcessDiskActivity> snapshot)
     {
+        if (_groupDiskByProgram)
+        {
+            ApplyDiskGrouped(snapshot);
+            return;
+        }
+
         var now = DateTime.UtcNow;
         var seen = new HashSet<int>(snapshot.Count);
         foreach (var item in snapshot)
@@ -457,6 +479,7 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
                     WriteBytesPerSec = item.WriteBytesPerSec,
                     LastActiveUtc = now
                 };
+                row.UpdateMeta(item.Pid.ToString());
                 _diskByPid[item.Pid] = row;
                 DiskProcesses.Add(row);
             }
@@ -465,6 +488,109 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
         // Keep idle rows on screen for a short grace period (like the Resource Monitor), then
         // drop them. A PID missing from the snapshot has exited and is removed immediately.
         RemoveInactive(_diskByPid, DiskProcesses, seen, now, ActivityGrace, r => r.LastActiveUtc);
+    }
+
+    /// <summary>
+    /// Groups the per-PID WMI rows per program name and sums their read/write rates.
+    ///
+    /// Chromium-based browsers, svchost, VS Code and web-view hosts run dozens of processes
+    /// each (measured on this machine: 31x brave.exe, 88x svchost, 14x Code), so a per-PID
+    /// list showed the same name ten times and buried the answer to "which program is
+    /// hammering the disk". Turn <see cref="GroupDiskByProgram"/> off to see every PID again,
+    /// like the Windows Resource Monitor.
+    /// </summary>
+    private void ApplyDiskGrouped(IReadOnlyList<ProcessDiskActivity> snapshot)
+    {
+        var now = DateTime.UtcNow;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var aggregate = new Dictionary<string, (double Read, double Write, int Active, int FirstActivePid)>(
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in snapshot)
+        {
+            if (string.IsNullOrWhiteSpace(item.ProcessName))
+            {
+                continue;
+            }
+
+            aggregate.TryGetValue(item.ProcessName, out var acc);
+            var active = item.ReadBytesPerSec > 0 || item.WriteBytesPerSec > 0;
+            acc.Read += item.ReadBytesPerSec;
+            acc.Write += item.WriteBytesPerSec;
+            if (active)
+            {
+                acc.Active++;
+                if (acc.FirstActivePid == 0)
+                {
+                    acc.FirstActivePid = item.Pid;
+                }
+            }
+
+            aggregate[item.ProcessName] = acc;
+        }
+
+        foreach (var pair in aggregate)
+        {
+            var entry = pair.Value;
+            if (entry.Active == 0)
+            {
+                // Nothing happening in this program right now: let an existing row age out
+                // through the grace period instead of creating a new one.
+                continue;
+            }
+
+            seen.Add(pair.Key);
+            var meta = string.Format(L("ResourceMonitorInstancesFormat"), entry.Active);
+
+            if (_diskByName.TryGetValue(pair.Key, out var row))
+            {
+                row.ReadBytesPerSec = entry.Read;
+                row.WriteBytesPerSec = entry.Write;
+                row.UpdateMeta(meta);
+                row.LastActiveUtc = now;
+            }
+            else
+            {
+                var lookup = ProcessLookup.Get(entry.FirstActivePid);
+                row = new DiskActivityRow(0, pair.Key, lookup.Path)
+                {
+                    ReadBytesPerSec = entry.Read,
+                    WriteBytesPerSec = entry.Write,
+                    LastActiveUtc = now
+                };
+                row.UpdateMeta(meta);
+                _diskByName[pair.Key] = row;
+                DiskProcesses.Add(row);
+            }
+        }
+
+        RemoveInactive(_diskByName, DiskProcesses, seen, now, ActivityGrace, r => r.LastActiveUtc);
+    }
+
+    /// <summary>
+    /// True (default) aggregates the disk table per program name; false lists every PID, like
+    /// the Windows Resource Monitor. Session-only on purpose: switching the view must not
+    /// write config.json.
+    /// </summary>
+    public bool GroupDiskByProgram
+    {
+        get => _groupDiskByProgram;
+        set
+        {
+            if (_groupDiskByProgram == value)
+            {
+                return;
+            }
+
+            _groupDiskByProgram = value;
+            OnPropertyChanged(nameof(GroupDiskByProgram));
+
+            // Rows are keyed differently per mode, so rebuild the table from scratch.
+            _diskByPid.Clear();
+            _diskByName.Clear();
+            DiskProcesses.Clear();
+            _ = RefreshAsync();
+        }
     }
 
     private void ApplyVolumes(IReadOnlyList<LogicalDiskActivity> snapshot)
@@ -589,15 +715,17 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
     }
 
 
-    private static void RemoveInactive<T>(Dictionary<int, T> map, ObservableCollection<T> collection,
-        HashSet<int> seen, DateTime now, TimeSpan grace, Func<T, DateTime> lastActive) where T : class
+    private static void RemoveInactive<TKey, T>(Dictionary<TKey, T> map, ObservableCollection<T> collection,
+        HashSet<TKey> seen, DateTime now, TimeSpan grace, Func<T, DateTime> lastActive)
+        where TKey : notnull
+        where T : class
     {
-        List<int>? dead = null;
+        List<TKey>? dead = null;
         foreach (var pair in map)
         {
             if (!seen.Contains(pair.Key) || now - lastActive(pair.Value) > grace)
             {
-                (dead ??= new List<int>()).Add(pair.Key);
+                (dead ??= new List<TKey>()).Add(pair.Key);
             }
         }
 
@@ -606,10 +734,10 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
             return;
         }
 
-        foreach (var pid in dead)
+        foreach (var key in dead)
         {
-            collection.Remove(map[pid]);
-            map.Remove(pid);
+            collection.Remove(map[key]);
+            map.Remove(key);
         }
     }
 
@@ -831,6 +959,9 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
     public string WriteTotalsNote => L("ResourceMonitorWriteTotalsNote");
     public string ProcessColumn => L("ResourceMonitorProcessColumn");
     public string PidColumn => L("ResourceMonitorPidColumn");
+    public string PidInstancesColumn => L("ResourceMonitorPidInstancesColumn");
+    public string GroupByProgramLabel => L("ResourceMonitorGroupByProgram");
+    public string IoHint => L("ResourceMonitorIoHint");
     public string ReadColumn => L("ResourceMonitorReadColumn");
     public string WriteColumn => L("ResourceMonitorWriteColumn");
     public string TotalColumn => L("ResourceMonitorTotalColumn");
@@ -880,6 +1011,9 @@ public sealed class ResourceMonitorViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(WriteTotalsNote));
         OnPropertyChanged(nameof(ProcessColumn));
         OnPropertyChanged(nameof(PidColumn));
+        OnPropertyChanged(nameof(PidInstancesColumn));
+        OnPropertyChanged(nameof(GroupByProgramLabel));
+        OnPropertyChanged(nameof(IoHint));
         OnPropertyChanged(nameof(ReadColumn));
         OnPropertyChanged(nameof(WriteColumn));
         OnPropertyChanged(nameof(TotalColumn));

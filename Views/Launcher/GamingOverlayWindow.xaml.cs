@@ -76,6 +76,10 @@ namespace IconGrid.Views
         private System.Windows.Threading.DispatcherTimer? _displayChangeTimer;
         private HwndSource? _hwndSource;
         private bool _suppressLocationSave;
+        // LocationChanged fires for every pixel while the overlay is dragged; the diagnostic
+        // line is rate-limited so an enabled trace log cannot be flooded.
+        private DateTime _lastLocationTraceUtc = DateTime.MinValue;
+        private static readonly TimeSpan LocationTraceInterval = TimeSpan.FromSeconds(1);
         private const int WmDpiChanged = 0x02E0;
         private const int WmDisplayChange = 0x007E;
         private const int PositionReapplyAttempts = 3;
@@ -305,7 +309,11 @@ namespace IconGrid.Views
 
         private void GamingOverlayWindow_LocationChanged(object? sender, EventArgs e)
         {
-            LogTrace($"[GamingOverlay] LocationChanged: Left={Left:F1} Top={Top:F1} Width={Width:F1} suppress={_suppressLocationSave}");
+            if (DateTime.UtcNow - _lastLocationTraceUtc >= LocationTraceInterval)
+            {
+                _lastLocationTraceUtc = DateTime.UtcNow;
+                LogTrace($"[GamingOverlay] LocationChanged: Left={Left:F1} Top={Top:F1} Width={Width:F1} suppress={_suppressLocationSave}");
+            }
             // During a display mode change Windows re-positions the overlay and the
             // intermediate positions are NOT the user's choice. Suppress saving them so
             // a stale mid-transition position cannot overwrite the saved preset/custom
@@ -750,17 +758,9 @@ namespace IconGrid.Views
 
         private void LogTrace(string message)
         {
-            try
-            {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                var folder = System.IO.Path.Combine(appData, "IconGrid");
-                System.IO.Directory.CreateDirectory(folder);
-                System.IO.File.AppendAllText(System.IO.Path.Combine(folder, "trace.log"), $"[{DateTime.Now:O}] {message}{Environment.NewLine}");
-            }
-            catch
-            {
-                // logging must never break overlay positioning
-            }
+            // Routed through AppTrace so the diagnostic log honours the global
+            // on/off switch (off by default) and the 10 MB size cap.
+            Helpers.Logging.AppTrace.Write(message);
         }
 
         private static GamingOverlayPositionPreset ParsePositionPreset(string? value)

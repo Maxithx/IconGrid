@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using Newtonsoft.Json;
 
 namespace IconGrid.Helpers.Monitoring;
 
@@ -13,50 +11,44 @@ internal readonly record struct DiskWriteTotal(
     DateTime LastSeenUtc);
 
 /// <summary>
-/// Accumulates per-program bytes-written over time by diffing the cumulative
-/// <c>GetProcessIoCounters</c> value between polls. Totals are persisted to
-/// <c>%APPDATA%\IconGrid\disk-write-totals.json</c> so they survive restarts and keep
-/// including programs that have since been closed.
+/// Accumulates per-program bytes-written by diffing the cumulative
+/// <c>GetProcessIoCounters</c> value between polls.
 ///
-/// Writes are only observed while IconGrid is running (the counters cannot be read while
-/// IconGrid is closed), so the totals are "observed writes while IconGrid was running".
-/// The JSON is flushed sparingly (every ~30 s and on stop) so the tracker itself does not
-/// hammer the disk.
+/// The numbers come from Windows itself: <see cref="ProcessIoReader"/> reads the documented
+/// per-process cumulative counter (the same figure Task Manager and Process Explorer show as
+/// "I/O writes"), so this leaderboard needs no history of its own. Everything is kept in
+/// memory only — IconGrid deliberately writes no data file for this view. Totals therefore
+/// cover the processes that are running (plus whatever exited while IconGrid was up), and
+/// nothing survives a restart, because a private data file is exactly what the app should
+/// not create just to show a ranking.
 /// </summary>
 internal sealed class DiskWriteTotalsTracker
 {
-    private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(30);
-
     private sealed class Entry
     {
-        public long TotalBytes;
+        public long CumulativeBytes;
+
+        /// <summary>
+        /// Value of <see cref="CumulativeBytes"/> at the last "reset history" click. The shown
+        /// total is <c>CumulativeBytes - ResetOffset</c>, so the button can start the ranking
+        /// over without losing the delta baseline (Windows' own lifetime counter cannot be reset,
+        /// and clearing the PID baselines would make every program jump straight back to its
+        /// full lifetime figure on the next tick).
+        /// </summary>
+        public long ResetOffset;
+
         public long SessionBytes;
         public double PeakBytesPerSec;
         public DateTime LastSeenUtc;
-    }
 
-    private sealed class PersistedEntry
-    {
-        public long TotalBytes { get; set; }
-        public DateTime LastSeenUtc { get; set; }
+        public long VisibleBytes => Math.Max(0L, CumulativeBytes - ResetOffset);
     }
 
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, long> _lastWriteByPid = new();
-    private readonly string _filePath;
+    private readonly Dictionary<int, string> _nameByPid = new();
 
-    private DateTime _lastFlushUtc = DateTime.MinValue;
     private DateTime _lastUpdateUtc = DateTime.MinValue;
-    private bool _dirty;
-
-    public DiskWriteTotalsTracker()
-    {
-        var directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "IconGrid");
-        Directory.CreateDirectory(directory);
-        _filePath = Path.Combine(directory, "disk-write-totals.json");
-        Load();
-    }
 
     /// <summary>
     /// Records the latest cumulative counters and returns every known program (including ones
@@ -88,6 +80,12 @@ internal sealed class DiskWriteTotalsTracker
                     delta = counter.WriteBytes - previous;
                 }
             }
+            else
+            {
+                // First sighting of this PID: its whole Windows-lifetime counter is new
+                // information, so the per-program total starts at the live counter value.
+                delta = counter.WriteBytes;
+            }
 
             _lastWriteByPid[counter.Pid] = counter.WriteBytes;
 
@@ -96,11 +94,15 @@ internal sealed class DiskWriteTotalsTracker
                 continue;
             }
 
-            var name = nameOf(counter.Pid);
+            var name = _nameByPid.TryGetValue(counter.Pid, out var cachedName)
+                ? cachedName
+                : nameOf(counter.Pid);
             if (string.IsNullOrWhiteSpace(name))
             {
                 continue;
             }
+
+            _nameByPid[counter.Pid] = name;
 
             if (!_entries.TryGetValue(name, out var entry))
             {
@@ -108,7 +110,7 @@ internal sealed class DiskWriteTotalsTracker
                 _entries[name] = entry;
             }
 
-            entry.TotalBytes += delta;
+            entry.CumulativeBytes += delta;
             entry.SessionBytes += delta;
             if (elapsedSeconds > 0.05)
             {
@@ -120,11 +122,9 @@ internal sealed class DiskWriteTotalsTracker
             }
 
             entry.LastSeenUtc = DateTime.UtcNow;
-            _dirty = true;
         }
 
         PruneDeadPids(seen);
-        FlushIfDue();
         return Snapshot();
     }
 
@@ -147,6 +147,7 @@ internal sealed class DiskWriteTotalsTracker
         foreach (var pid in dead)
         {
             _lastWriteByPid.Remove(pid);
+            _nameByPid.Remove(pid);
         }
     }
 
@@ -155,111 +156,36 @@ internal sealed class DiskWriteTotalsTracker
         var list = new List<DiskWriteTotal>(_entries.Count);
         foreach (var pair in _entries)
         {
-            if (pair.Value.TotalBytes <= 0)
+            var visible = pair.Value.VisibleBytes;
+            if (visible <= 0)
             {
                 continue;
             }
 
             list.Add(new DiskWriteTotal(
-                pair.Key, pair.Value.TotalBytes, pair.Value.SessionBytes,
+                pair.Key, visible, pair.Value.SessionBytes,
                 pair.Value.PeakBytesPerSec, pair.Value.LastSeenUtc));
         }
 
         return list;
     }
 
-    private void FlushIfDue()
-    {
-        if (!_dirty || DateTime.UtcNow - _lastFlushUtc < FlushInterval)
-        {
-            return;
-        }
-
-        Flush();
-    }
-
-    public void Flush()
-    {
-        if (!_dirty)
-        {
-            return;
-        }
-
-        try
-        {
-            var model = new Dictionary<string, PersistedEntry>(StringComparer.OrdinalIgnoreCase);
-            foreach (var pair in _entries)
-            {
-                model[pair.Key] = new PersistedEntry
-                {
-                    TotalBytes = pair.Value.TotalBytes,
-                    LastSeenUtc = pair.Value.LastSeenUtc
-                };
-            }
-
-            File.WriteAllText(_filePath, JsonConvert.SerializeObject(model, Formatting.Indented));
-            _dirty = false;
-            _lastFlushUtc = DateTime.UtcNow;
-        }
-        catch
-        {
-            // Persistence is best-effort; a failure must never break monitoring.
-        }
-    }
-
-    private void Load()
-    {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return;
-            }
-
-            var model = JsonConvert.DeserializeObject<Dictionary<string, PersistedEntry>>(
-                File.ReadAllText(_filePath));
-            if (model == null)
-            {
-                return;
-            }
-
-            foreach (var pair in model)
-            {
-                if (pair.Value.TotalBytes <= 0)
-                {
-                    continue;
-                }
-
-                _entries[pair.Key] = new Entry
-                {
-                    TotalBytes = pair.Value.TotalBytes,
-                    SessionBytes = 0,
-                    LastSeenUtc = pair.Value.LastSeenUtc
-                };
-            }
-        }
-        catch
-        {
-            // Corrupt or unreadable file: start from an empty history.
-        }
-    }
-
-    /// <summary>Clears both the in-memory and the persisted totals.</summary>
+    /// <summary>
+    /// Starts the ranking over: every program's shown total restarts at 0 and grows again from
+    /// the next poll. The per-PID delta baselines are kept, so this also works with the Windows
+    /// lifetime counter (which itself cannot be reset). Memory only — no file is written.
+    /// </summary>
     public void Reset()
     {
-        _entries.Clear();
-        _lastWriteByPid.Clear();
-        _dirty = false;
-        try
+        foreach (var entry in _entries.Values)
         {
-            if (File.Exists(_filePath))
-            {
-                File.Delete(_filePath);
-            }
+            entry.ResetOffset = entry.CumulativeBytes;
+            entry.SessionBytes = 0;
+            entry.PeakBytesPerSec = 0;
         }
-        catch
-        {
-        }
+
+        // A fresh rate baseline, so the first tick after the click does not compute a peak.
+        _lastUpdateUtc = DateTime.MinValue;
     }
 }
 

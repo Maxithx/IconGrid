@@ -75,7 +75,7 @@ IconGrid can arrange open windows into a saved layout and run it directly from t
 
 - `Views/Settings/SettingsWindow.xaml` is the dedicated settings shell with sidebar navigation and modular pages.
 - `Views/Settings/SettingsWindowCoordinator.cs` handles opening, reuse, placement, and shutdown.
-- The **Resources** page (`Views/Settings/Pages/ResourceMonitorPage.xaml`) is a read-only, live monitor modelled on the Windows Resource Monitor: per-process disk read/write throughput and per-volume queue/throughput (WMI performance classes), plus active TCP connections with their owning process (IP Helper). A third Disk pane keeps a rolled-up **"writes the most over time"** ranking per program (totals, this session and a peak-rate column), accumulated from `GetProcessIoCounters` deltas and persisted to `%APPDATA%\IconGrid\disk-write-totals.json` (includes programs that have since closed; reset with one button). The counter covers all process I/O (files, pipes and network), so it is a ranking, not exact SSD wear. Data comes from language-independent WMI / IP Helper calls and needs no elevation.
+- The **Resources** page (`Views/Settings/Pages/ResourceMonitorPage.xaml`) is a read-only, live monitor modelled on the Windows Resource Monitor: per-process disk read/write throughput and per-volume queue/throughput (WMI performance classes), plus active TCP connections with their owning process (IP Helper). A third Disk pane keeps a rolled-up **"writes the most over time"** ranking per program (total, this session and a peak-rate column) taken directly from Windows' per-process I/O counter (`GetProcessIoCounters`, the number Task Manager shows as "I/O writes"). Nothing is stored on disk for that view — IconGrid keeps the session baseline in memory only. The counter covers all process I/O (files, pipes and network), so it is a ranking, not exact SSD wear. Data comes from language-independent WMI / IP Helper calls and needs no elevation.
 
 ### Live telemetry
 
@@ -463,14 +463,14 @@ IconGrid stores user data in `%APPDATA%\IconGrid`:
 |------|---------|
 | `config.json` | All settings: launcher config, window positions, layout data, language, theme, hide modes, gaming overlay settings, GPU tuning/power-saving settings, and hotspot alarm settings |
 | `items.json` | Launcher shortcuts grouped by category/tab (machine-specific) |
-| `monitor-state.json` | Live hardware monitor state (CPU/GPU readings, hotspot history, and rolling hotspot trend) |
+| `monitor-state.json` | Slow fallback/heartbeat copy of the live hardware monitor state (CPU/GPU readings, hotspot history, rolling hotspot trend). The live values are published through the `Local\IconGrid.MonitorState.Live` shared-memory buffer and this file is rewritten only every ~10 s |
 | `hotspot-history.json` | Persistent top-five hotspot readings used by the Hardware page |
 | `fps-state.json` | Compatibility/fallback FPS state |
 | `native-fps-state.json` | Raw native FPS worker state (diagnostics, incl. `gameConfirmed` / `trustedLaunch`) |
 | `external-games.json` | Games detected as started outside IconGrid (auto-registered so they can get their own resolution) |
 | `gpu-undervolt-request.json` | Internal one-shot request from the UI to the elevated hardware agent when applying a generated curve |
 | `afterburner-profile-backup-*.cfg` | Automatic backups of the MSI Afterburner profile file before IconGrid modifies it |
-| `trace.log` | App trace output (startup + runtime diagnostics). Size-capped at 10 MB — the oldest half is trimmed automatically, and it can be cleared from the **Debug / Test** section on the **About** settings page |
+| `trace.log` | App trace output (startup + runtime diagnostics). **Off by default** — written only while `trace-logging.enabled` exists (the switch on the About page). Size-capped at 10 MB — the oldest half is trimmed automatically, and it can be cleared from the **Debug / Test** section on the **About** settings page |
 | `error.log` | Fatal error log |
 | `IconPack\` | Optional cached icon pack assets |
 

@@ -107,15 +107,18 @@ public partial class GpuTuningHostBase
         try
         {
             var path = System.IO.Path.Combine(new ConfigManager().BaseDirectory, "monitor-state.json");
-            if (!System.IO.File.Exists(path))
+
+            // Shared memory first (the agent publishes live values there); the file is the
+            // fallback for an older agent build.
+            var json = MonitorStateChannel.TryReadJson(path);
+            if (json == null)
             {
                 FindHotspotSection()?.ShowNoData(viewModel);
                 GpuUndervoltLiveVoltageText = viewModel.GpuUndervoltLiveVoltageNoData;
                 return;
             }
 
-            var snapshot = JsonConvert.DeserializeObject<HardwareMonitorSnapshot>(
-                System.IO.File.ReadAllText(path));
+            var snapshot = JsonConvert.DeserializeObject<HardwareMonitorSnapshot>(json);
 
             FindHotspotSection()?.Update(viewModel, snapshot);
             GpuUndervoltLiveVoltageText = !string.IsNullOrWhiteSpace(snapshot?.GpuVoltage)

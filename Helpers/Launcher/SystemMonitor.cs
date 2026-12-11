@@ -41,7 +41,11 @@ namespace IconGrid.Helpers
     public class SystemMonitor : INotifyPropertyChanged, IDisposable
     {
         private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-        private static readonly TimeSpan HardwareSnapshotMaxAge = TimeSpan.FromSeconds(10);
+        // Live values arrive from the agent's shared-memory channel at 1 Hz. The fallback
+        // file is rewritten only every 10 s, so the age limit has to be larger than that
+        // interval — otherwise a reader that uses the file path would see "no data" in
+        // between two writes.
+        private static readonly TimeSpan HardwareSnapshotMaxAge = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan FpsStateMaxAge = TimeSpan.FromSeconds(2);
         // The FPS state file and the native shared-memory block only need to be
         // polled fast while the gaming overlay is actually showing. In idle the
@@ -617,34 +621,7 @@ namespace IconGrid.Helpers
         }
 
         private HardwareMonitorSnapshot? ReadHardwareSnapshot()
-        {
-            try
-            {
-                if (!File.Exists(_monitorStatePath))
-                {
-                    return null;
-                }
-
-                var info = new FileInfo(_monitorStatePath);
-                if (DateTime.UtcNow - info.LastWriteTimeUtc > HardwareSnapshotMaxAge)
-                {
-                    return null;
-                }
-
-                var json = ReadSharedTextFile(_monitorStatePath);
-                var snapshot = JsonSerializer.Deserialize<HardwareMonitorSnapshot>(json, JsonOptions);
-                if (snapshot == null || DateTime.UtcNow - snapshot.CapturedAtUtc > HardwareSnapshotMaxAge)
-                {
-                    return null;
-                }
-
-                return snapshot;
-            }
-            catch
-            {
-                return null;
-            }
-        }
+            => MonitorStateChannel.TryReadSnapshot(_monitorStatePath, HardwareSnapshotMaxAge);
 
         private NetworkSnapshot CaptureNetworkSnapshot()
         {

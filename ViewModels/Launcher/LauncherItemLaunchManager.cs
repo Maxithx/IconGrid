@@ -437,18 +437,9 @@ namespace IconGrid.ViewModels.Launcher
 
         private static void WriteTrace(string message)
         {
-            try
-            {
-                var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                var folder = Path.Combine(appData, "IconGrid");
-                Directory.CreateDirectory(folder);
-                var logPath = Path.Combine(folder, "trace.log");
-                File.AppendAllText(logPath, $"[{DateTime.Now:O}] {message}{Environment.NewLine}");
-            }
-            catch
-            {
-                // logging must never break launch handling
-            }
+            // Routed through AppTrace: honours the global on/off switch (off by default)
+            // and the 10 MB cap instead of appending straight to trace.log.
+            Helpers.Logging.AppTrace.Write(message);
         }
 
         private static string NormalizePath(string? path)

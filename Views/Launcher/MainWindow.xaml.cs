@@ -666,6 +666,9 @@ namespace IconGrid.Views.Launcher
                 SaveLauncherPositionNow();
             }
 
+            // Same for a coalesced settings save: the last slider/checkbox change must land.
+            _viewModel?.FlushPendingSettingsSave();
+
             HardwareMonitorTaskManager.SignalCurrentAgentToStop(LogTrace);
             if (_viewModel != null)
             {

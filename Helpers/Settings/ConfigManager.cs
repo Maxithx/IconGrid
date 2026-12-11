@@ -91,9 +91,42 @@ public class ConfigManager
     {
         var json = JsonConvert.SerializeObject(config, Formatting.Indented);
 
+        // An unchanged configuration is not rewritten: callers save on every settings
+        // tick and from several code paths, and each save costs a ~25 KB temp file plus
+        // an atomic replace. The cached content is verified against the file on disk so a
+        // change written by another IconGrid process is never silently ignored.
+        if (IsAlreadyOnDisk(ConfigPath, json))
+        {
+            return;
+        }
+
         // Write-to-temp + replace: a crash mid-write can otherwise leave a truncated
         // config.json, which would reset the user's layout, overlay position and settings.
         WriteFileAtomically(ConfigPath, json, ConfigPath + ".bak");
+
+        _lastWrittenPath = ConfigPath;
+        _lastWrittenContent = json;
+    }
+
+    private static string? _lastWrittenPath;
+    private static string? _lastWrittenContent;
+
+    private static bool IsAlreadyOnDisk(string path, string content)
+    {
+        if (!string.Equals(_lastWrittenPath, path, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(_lastWrittenContent, content, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        try
+        {
+            return File.Exists(path) && File.ReadAllText(path) == content;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private ConfigModel? TryLoadBackup()

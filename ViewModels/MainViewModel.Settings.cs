@@ -245,10 +245,74 @@ namespace IconGrid.ViewModels
             return config;
         }
 
+        // Sliders and numeric boxes call SaveSettingsToConfig on every tick. Writing
+        // config.json (~25 KB: temp file + atomic replace) per tick meant dozens of writes
+        // per second while dragging, so writes are coalesced: at most one every
+        // SettingsSaveCoalesceMs, with a trailing write so the final value always lands.
+        private const int SettingsSaveCoalesceMs = 500;
+        private DateTime _lastSettingsSaveUtc = DateTime.MinValue;
+        private System.Windows.Threading.DispatcherTimer? _settingsSaveTimer;
+
         private void SaveSettingsToConfig()
         {
             if (_isInitializing || _tabsState == null || Items == null)
                 return;
+
+            if (DateTime.UtcNow - _lastSettingsSaveUtc < TimeSpan.FromMilliseconds(SettingsSaveCoalesceMs))
+            {
+                ScheduleTrailingSettingsSave();
+                return;
+            }
+
+            PersistSettingsToConfig();
+        }
+
+        private void ScheduleTrailingSettingsSave()
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher == null)
+            {
+                PersistSettingsToConfig();
+                return;
+            }
+
+            if (_settingsSaveTimer != null)
+            {
+                // Already scheduled: the pending write will pick up the newest values.
+                return;
+            }
+
+            _settingsSaveTimer = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Background,
+                dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(SettingsSaveCoalesceMs)
+            };
+            _settingsSaveTimer.Tick += (_, _) =>
+            {
+                _settingsSaveTimer?.Stop();
+                _settingsSaveTimer = null;
+                PersistSettingsToConfig();
+            };
+            _settingsSaveTimer.Start();
+        }
+
+        /// <summary>Writes any pending coalesced settings change immediately (app shutdown).</summary>
+        public void FlushPendingSettingsSave()
+        {
+            if (_settingsSaveTimer == null)
+            {
+                return;
+            }
+
+            _settingsSaveTimer.Stop();
+            _settingsSaveTimer = null;
+            PersistSettingsToConfig();
+        }
+
+        private void PersistSettingsToConfig()
+        {
+            _lastSettingsSaveUtc = DateTime.UtcNow;
 
             var state = new MainViewModelSettingsState
             {
