@@ -69,6 +69,9 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
   DiskRead/WriteBytesPerSec + PercentIdleTime her. `LogicalDiskActivityReader` bruger nu **raw + delta**
   (PercentDiskTime i 100-ns-enheder, CurrentDiskQueueLength) → verificeret 78 MB/s i harnesset.
 - ✅ **Pane-divideren er altid synlig (8 px) OG trækbar** — også når en pane er foldet sammen: deltaet fordeles mellem de to synlige paneler (custom `DragDelta`; Auto-rækken røres ikke og GridSplitter's egen resize nulstilles). Harness-verificeret.
+- ✅ **Sidebar-ikon for Ressourcer** bruger nu `figma-icons/Resources.png` (sidste punkt der stadig brugte et
+  Segoe-glyph `E9D9`); tilføjet som `<Content>` i `IconGrid.csproj` (eksplicitte entries — ikke wildcard), så
+  den er med i build + deploy: `C:\IconGrid\figma-icons\Resources.png`.
 - **UI forklarer tallene + "Nulstil historik" virker:** tooltips (`ResourceMonitorIoHint` /
   `ResourceMonitorWriteTotalsNote`) med YouTube-eksemplet; reset bruger nu et **offset pr. program**
   (`CumulativeBytes - ResetOffset`), så rækkerne nulstilles i stedet for at springe tilbage til
@@ -82,15 +85,9 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
 - Lokalisering **637 en / 637 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
 
 ## Working tree
-- **Ikke committet** (18 filer): `Helpers/Logging/AppTrace.cs`, `Helpers/Hardware/MonitorStateChannel.cs`
-  (ny), `Helpers/Hardware/HardwareMonitorAgent.cs`, `Helpers/Launcher/LauncherWindowModeController.cs`,
-  `Helpers/Launcher/SystemMonitor.cs`, `Helpers/Monitoring/DiskWriteTotalsTracker.cs`,
-  `Helpers/Settings/ConfigManager.cs`, `Helpers/Settings/LocalizationHelper.cs`,
-  `ViewModels/MainViewModel.Settings.cs`, `ViewModels/Launcher/LauncherItemLaunchManager.cs`,
-  `ViewModels/Settings/ResourceMonitorViewModel.cs`, `Views/Launcher/GamingOverlayWindow.xaml.cs`,
-  `Views/Launcher/MainWindow.xaml.cs`, `Views/Settings/Pages/HardwareHotspotSection.xaml.cs`,
-  `Views/Settings/Pages/GpuTuningHostBase.Overview.cs`, `README.md`, `PROJECT_STRUCTURE.md`, denne fil.
-- Spørg ALTID før commit/push (AGENT.md).
+- **Committet + pushet:** `0e0fd05` *Resources: cut idle disk writes, Windows I/O counters, grouping and
+  pane fixes* (21 filer, +1036/−419) — pre-commit hook = PASS, `main` = `origin/main`, træet er rent.
+  Forrige: `3ea8be3` (GPU usage gauge + gauge-rækkefølge).
 
 ## Afventer bruger-test (kør fra `C:\IconGrid`)
 1. **Monitor-rækken** (live CPU/GPU-temp via shared memory, også efter watchdog-genstart) og
@@ -98,7 +95,8 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
 3. **Ressourcer → Disk**: "Programmer der skriver mest" skal vise totaler fra Windows; **Nulstil
    historik** nulstiller kun sessionen (intet gemmes længere). "Gruppér pr. program" fra/til virker.
    **Drev-tabellen skal vise rigtige tal** (før altid 0 B/s): C: skal vise skrivning når noget skriver.
-   Dividerne skal blive stående **og kunne trækkes**, også når "Diskkø og gennemstrømning" er foldet sammen.
+   ✅ Dividerne bliver stående **og kan trækkes** selv når "Diskkø og gennemstrømning" er foldet sammen
+   (bekræftet af brugeren 2026-12-11: "det virker perfekt").
 4. **Debug/Test (About)**: trace til → `trace.log` vokser, fra → den står stille. Slider-træk i settings
    må ikke skrive `config.json` pr. tick, men slutværdien skal være gemt efter app-luk.
 
