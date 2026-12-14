@@ -6,12 +6,14 @@
 ## Current date
 2026-12-14
 
-## Current status — disk-skrivninger skåret ned (~8×)
+## Skift til stationær PC
+- Stationær-repo = `E:\IconGrid-GitHub` (laptop = `C:\THX-Projekter\IconGrid-GitHub`, samme origin).
+- **Første skridt på stationæren:** `cd E:\IconGrid-GitHub; git pull --ff-only` → henter `21c65f1`, `94fef9e`, `23f8f06`. Derefter build → `cmd /c E:\IconGrid-GitHub\deploy-test.cmd` → `node tools\mcp-notes-server\src\cli.mjs`.
+- Kun på laptoppen (følger ikke med): `.local-state/` og `tools/ec-probe/` (bør slettes). Åbent: version `0.7.0-beta.8`, test af "Export diagnostics" + vennens MSI/Intel-ZIP.
 
-Målt FØR: `monitor-state.json` = **32.187 B hver sekund** (≈ 2,7 GB/døgn) + `trace.log` der voksede
-ukontrolleret (5 linjer/s mens launcheren var peek-skjult, og 4 skrivestier omgik både
-`trace-logging.disabled` og 10 MB-loftet). Målt EFTER: **~3,8 KB/s for hele IconGrid** (begge
-processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10. s.
+## Current status — disk-skrivninger skåret ned (~8×)
+Målt FØR: `monitor-state.json` = 32.187 B/s (≈2,7 GB/døgn) + ukontrolleret `trace.log` (4 skrivestier omgik disabled/10 MB-loft).
+Målt EFTER: **~3,8 KB/s** for begge processer, `trace.log` = 0 B vækst, `monitor-state.json` kun hvert 10. s.
 
 - ✅ **Trace-logging er nu opt-in (fra som standard)** — `Helpers/Logging/AppTrace.cs` kræver
   `%APPDATA%\IconGrid\trace-logging.enabled`; den gamle `trace-logging.disabled` respekteres stadig
@@ -112,8 +114,6 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
 3. `items.json` (890 KB) + `gpu-power-saving-state.json`: kompakt JSON/coalesce; fjern `SystemMonitor`-tolerancen (1321/1328).
 
 ## Memory layout (gældende)
-- `CHAT_STATE.md` = NU (denne fil, ≤120 linjer, overskrives)
-- `.local-state/topics/<emne>.md` = varig viden, front-matter + `last_verified`, overskrives
-- `.local-state/sessions/YYYY-MM-DD.md` = journal pr. dag (append-only, ≤300 linjer)
+- `CHAT_STATE.md` = NU (≤120 linjer, overskrives) · `.local-state/topics/<emne>.md` = varig viden · `.local-state/sessions/YYYY-MM-DD.md` = journal (append-only, ≤300 linjer)
 - `.local-state/archive/` = komprimeret historik · `.local-state/index.md` = genereret indeks · ingen `next-session-*.md` (åbent arbejde i `TODO.md`/her)
 
