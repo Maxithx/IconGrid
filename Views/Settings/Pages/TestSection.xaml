@@ -130,5 +130,33 @@
                     </StackPanel>
                 </Border>
 
+                <Border Style="{StaticResource StartsideSectionCardStyle}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource TemplateCardTitleStyle}"
+                                   Text="Updater test" />
+                        <TextBlock Margin="0,10,0,0"
+                                   TextWrapping="Wrap"
+                                   Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}"
+                                   Text="Verifies the in-app updater without publishing a release. Run tools\make-test-update.ps1 first (it zips the current installation into %APPDATA%\IconGrid\update-test), then simulate the check below. The About page then offers the fake version and can install it." />
+                        <TextBlock Margin="0,8,0,0"
+                                   FontFamily="Consolas"
+                                   TextWrapping="Wrap"
+                                   Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType=Window}}"
+                                   Text="{Binding DataContext.UpdateStatusText, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        <Button Content="Simulate update (test feed)"
+                                Command="{Binding DataContext.SimulateUpdateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Margin="0,12,0,0"
+                                HorizontalAlignment="Left"
+                                Padding="14,8"
+                                MinWidth="220"
+                                FontSize="14"
+                                FontWeight="SemiBold"
+                                Cursor="Hand"
+                                Background="{Binding DataContext.AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                BorderBrush="{Binding DataContext.AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Foreground="White" />
+                    </StackPanel>
+                </Border>
+
     </StackPanel>
 </UserControl>

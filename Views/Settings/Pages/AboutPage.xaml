@@ -8,6 +8,12 @@
              xmlns:views="clr-namespace:IconGrid.Views"
              mc:Ignorable="d"
              Background="Transparent">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <!-- Local scope: the settings-window converter is not visible from this page's BAML. -->
+            <helpers:BoolToVisibilityConverter x:Key="UpdateBoolToVisibility" />
+        </ResourceDictionary>
+    </UserControl.Resources>
     <ScrollViewer Margin="12"
                   VerticalScrollBarVisibility="Auto"
                   HorizontalScrollBarVisibility="Disabled"
@@ -27,6 +33,86 @@
                     <TextBlock Margin="0,16,0,0"
                                Style="{StaticResource TemplateHeroBodyStyle}"
                                Text="{x:Static helpersCommon:AppVersion.InformationalVersion}" />
+
+                    <!-- Built-in updates: daily silent check, ZIP download, verified apply via Tools\IconGridUpdate.ps1 -->
+                    <StackPanel Margin="0,10,0,0"
+                                helpers:DevInspector.Metadata="Update card → Views/AboutPage.xaml">
+                        <TextBlock Text="{Binding UpdateStatusText}"
+                                   TextWrapping="Wrap"
+                                   FontSize="13"
+                                   Foreground="{Binding SettingsSubtextForeground}" />
+
+                        <ProgressBar Height="4"
+                                     Margin="0,8,0,0"
+                                     Maximum="100"
+                                     Value="{Binding UpdateProgressPercent, Mode=OneWay}"
+                                     Visibility="{Binding IsUpdateBusy, Converter={StaticResource UpdateBoolToVisibility}}" />
+
+                        <WrapPanel Margin="0,10,0,0">
+                            <Button Content="{Binding UpdateCheckButtonText}"
+                                    Command="{Binding CheckForUpdatesCommand}"
+                                    Padding="14,8"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Cursor="Hand"
+                                    Background="{Binding AccentBrush}"
+                                    BorderBrush="{Binding AccentBrush}"
+                                    Foreground="White" />
+                            <Button Content="{Binding UpdateApplyButtonText}"
+                                    Command="{Binding ApplyUpdateCommand}"
+                                    Margin="10,0,0,0"
+                                    Padding="14,8"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    Cursor="Hand"
+                                    Background="{Binding AccentBrush}"
+                                    BorderBrush="{Binding AccentBrush}"
+                                    Foreground="White"
+                                    Visibility="{Binding HasUpdate, Converter={StaticResource UpdateBoolToVisibility}}" />
+                            <Button Content="{Binding UpdateSkipButtonText}"
+                                    Command="{Binding SkipUpdateCommand}"
+                                    Margin="10,0,0,0"
+                                    Padding="14,8"
+                                    FontSize="14"
+                                    Cursor="Hand"
+                                    Background="Transparent"
+                                    BorderBrush="{Binding SettingsCardBorderBrush}"
+                                    Foreground="{Binding TopBarForeground}"
+                                    Visibility="{Binding HasUpdate, Converter={StaticResource UpdateBoolToVisibility}}" />
+                            <Button Content="{Binding UpdateOpenPageButtonText}"
+                                    Command="{Binding OpenUpdatePageCommand}"
+                                    Margin="10,0,0,0"
+                                    Padding="14,8"
+                                    FontSize="14"
+                                    Cursor="Hand"
+                                    Background="Transparent"
+                                    BorderBrush="{Binding SettingsCardBorderBrush}"
+                                    Foreground="{Binding TopBarForeground}" />
+                        </WrapPanel>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <TextBlock Text="{Binding UpdateAutoCheckLabel}"
+                                       VerticalAlignment="Center"
+                                       FontSize="13"
+                                       Foreground="{Binding SettingsSubtextForeground}" />
+                            <ToggleButton Margin="10,0,0,0"
+                                          VerticalAlignment="Center"
+                                          Style="{StaticResource ToggleSwitchStyle}"
+                                          IsChecked="{Binding AutoUpdateCheckEnabled, Mode=TwoWay}" />
+                        </StackPanel>
+
+                        <Expander Margin="0,10,0,0"
+                                  Header="{Binding UpdateNotesTitle}"
+                                  Foreground="{Binding SettingsSubtextForeground}"
+                                  Visibility="{Binding HasUpdateReleaseNotes, Converter={StaticResource UpdateBoolToVisibility}}">
+                            <TextBlock Margin="0,6,0,0"
+                                       Text="{Binding UpdateReleaseNotes}"
+                                       TextWrapping="Wrap"
+                                       FontSize="13"
+                                       MaxHeight="260"
+                                       Foreground="{Binding SettingsSubtextForeground}" />
+                        </Expander>
+                    </StackPanel>
                 </StackPanel>
             </views:TemplatePage.HeroContent>
             <views:TemplatePage.CardsContent>

@@ -61,54 +61,56 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
 
 
 ## Brave/SSD-analyse (2026-12-11)
-- **"Skrivning/I alt" er process-I/O (filer + pipes + netværk), ikke SSD-skrivning.** Målt over 60 s
-  med 8 faner + YouTube: Brave 58,5 MB "write" — heraf renderer 38,9 MB ↔ GPU-proces 42 MB read (IPC),
-  netværk 19,6 MB — mens **hele C: kun skrev 12,6 MB** og Braves profil voksede **566 KB**.
-  YouTubes 4,97 GB "skrevet i alt" ≈ selve video-streamen (~11 Mbps i en time).
-- **Drev-tabellen viste altid 0 B/s:** `Win32_PerfFormattedData_PerfDisk_LogicalDisk` giver 0 for
-  DiskRead/WriteBytesPerSec + PercentIdleTime her. `LogicalDiskActivityReader` bruger nu **raw + delta**
-  (PercentDiskTime i 100-ns-enheder, CurrentDiskQueueLength) → verificeret 78 MB/s i harnesset.
+- **"Skrivning/I alt" er process-I/O (filer + pipes + netværk), ikke SSD-skrivning.** Målt 60 s med 8 faner
+  + YouTube: Brave 58,5 MB "write" (renderer 38,9 MB ↔ GPU 42 MB read = IPC, netværk 19,6 MB), mens
+  **hele C: kun skrev 12,6 MB** og Braves profil voksede **566 KB** → de 4,97 GB ≈ video-streamen (~11 Mbps).
+- **Drev-tabellen viste altid 0 B/s:** den formatted WMI-klasse returnerer 0 her; `LogicalDiskActivityReader`
+  bruger nu **raw + delta** (PercentDiskTime 100-ns, CurrentDiskQueueLength) → verificeret 78 MB/s.
 - ✅ **Pane-divideren er altid synlig (8 px) OG trækbar** — også når en pane er foldet sammen: deltaet fordeles mellem de to synlige paneler (custom `DragDelta`; Auto-rækken røres ikke og GridSplitter's egen resize nulstilles). Harness-verificeret.
-- ✅ **Sidebar-ikon for Ressourcer** bruger nu `figma-icons/Resources.png` (sidste punkt der stadig brugte et
-  Segoe-glyph `E9D9`); tilføjet som `<Content>` i `IconGrid.csproj` (eksplicitte entries — ikke wildcard), så
-  den er med i build + deploy: `C:\IconGrid\figma-icons\Resources.png`.
+- ✅ **Sidebar-ikon for Ressourcer** bruger `figma-icons/Resources.png` (sidste Segoe-glyph `E9D9`); tilføjet
+  som `<Content>` i `IconGrid.csproj` (eksplicitte entries — ikke wildcard), så den er med i build + deploy.
 - **UI forklarer tallene + "Nulstil historik" virker:** tooltips (`ResourceMonitorIoHint` /
-  `ResourceMonitorWriteTotalsNote`) med YouTube-eksemplet; reset bruger nu et **offset pr. program**
-  (`CumulativeBytes - ResetOffset`), så rækkerne nulstilles i stedet for at springe tilbage til
-  livstidstallene. Harness: 396,7 MB → 0 rækker → 4.194.304 B efter en 4 MB testskrivning.
+  `ResourceMonitorWriteTotalsNote`) med YouTube-eksemplet; reset bruger nu et **offset pr. program**.
+
+## Indbygget opdatering (fase 1+2 — 2026-12-11)
+- `Helpers/Updates/`: `SemVer` (prerelease-regler) + `UpdateService` (GitHub Releases, dagligt tjek med ETag,
+  beta-kanal, zip-asset + SHA256 fra asset-`digest`, staging i `%APPDATA%\IconGrid\updates`, `update-state.json`).
+- About-siden: status, "Tjek for opdateringer", "Hent og opdater" (blokeres hvis gaming overlay kører),
+  "Spring denne version over", release notes, auto-check-switch → 651/651 nøgler.
+- `installer/IconGridUpdate.ps1` (shippes som `Tools\IconGridUpdate.ps1`, kører elevated): stop-event + vent
+  på processer, backup til `<install>.old`, kopiér, behold `icongrid-fps-setup.ps1`/uninstaller, genstart,
+  rollback ved fejl, log i `%APPDATA%\IconGrid\update.log`. Verificeret end-to-end 2026-12-11.
+- Test: `tools\make-test-update.ps1` laver `%APPDATA%\IconGrid\update-test\latest.json` + zip; About →
+  Diagnostics → "Simulate update (test feed)". Næste: UAC-fri via scheduled task, delta (`files.json`), signing.
 
 ## Architecture status (maskin-verificeret — kør selv `node tools\mcp-notes-server\src\cli.mjs`)
 - 215 `.cs`-filer scannet · **0 violations** · 3 dokumenterede tolerancer (review 2026-12-31):
   `MainViewModel.cs` 2170/2170 · `SkinStudioPage.xaml.cs` 1364/1364 · `SystemMonitor.cs` **1305/1328**
   (faldt fra 1340 da snapshot-læsningen flyttede til `MonitorStateChannel`)
 - Version `0.7.0-beta.7` konsistent (AssemblyInfo.cs + README.md) — **ingen version bump** denne session
-- Lokalisering **637 en / 637 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
+- Lokalisering **651 en / 651 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
 
 ## Working tree
-- **Committet + pushet:** `0e0fd05` *Resources: cut idle disk writes, Windows I/O counters, grouping and
-  pane fixes* (21 filer, +1036/−419) — pre-commit hook = PASS, `main` = `origin/main`, træet er rent.
-  Forrige: `3ea8be3` (GPU usage gauge + gauge-rækkefølge).
+- **Committet + pushet:** `55b4885` (Figma-ikon) og `0e0fd05` (disk-skrivninger, I/O-tællinger, gruppering,
+  dividere) — `main` = `origin/main`. **Ikke committet:** opdateringsfunktionen (fase 1+2) — afventer test.
 
 ## Afventer bruger-test (kør fra `C:\IconGrid`)
 1. **Monitor-rækken** (live CPU/GPU-temp via shared memory, også efter watchdog-genstart) og
    **Hardware-siden** (hotspot-graf/historik + SMART-disklisten) skal vise data som før.
-3. **Ressourcer → Disk**: "Programmer der skriver mest" skal vise totaler fra Windows; **Nulstil
-   historik** nulstiller kun sessionen (intet gemmes længere). "Gruppér pr. program" fra/til virker.
-   **Drev-tabellen skal vise rigtige tal** (før altid 0 B/s): C: skal vise skrivning når noget skriver.
-   ✅ Dividerne bliver stående **og kan trækkes** selv når "Diskkø og gennemstrømning" er foldet sammen
-   (bekræftet af brugeren 2026-12-11: "det virker perfekt").
+3. **Ressourcer → Disk**: totaler fra Windows, **Nulstil historik** (kun sessionen), "Gruppér pr. program",
+   drev-tabellens rigtige tal (C: skriver når noget skriver). ✅ Dividere + træk mens foldet = bekræftet.
 4. **Debug/Test (About)**: trace til → `trace.log` vokser, fra → den står stille. Slider-træk i settings
    må ikke skrive `config.json` pr. tick, men slutværdien skal være gemt efter app-luk.
+5. **Opdatering (test-feed)**: About → Diagnostics → "Simulate update (test feed)" → About viser
+   `0.7.0-beta.99` → "Hent og opdater" → UAC → app genstarter → `update-test-marker.txt` i install-mappen.
 
 ## Gode næste skridt (hvis mere skal skæres)
 1. **`fps-state.json` 10 Hz under spil** (≈1,7 KB/s + 600 renames/min): læs FPS fra native-agentens
    shared memory (`NativeFpsSharedMemory.TryRead`) i `SystemMonitor` og skriv filen kun som fallback.
 2. **Heartbeat uden indhold**: watchdogen (30 s-grænse) kan læse `CapturedTicks` fra
    `MonitorStateChannel` i stedet for fil-mtime → `monitor-state.json` kan skrives sjældnere (fx 60 s).
-3. **`items.json` 890 KB** pr. ikonændring: `WriteIndented = false` (~−15 %) + coalesce som config.
-4. `gpu-power-saving-state.json` skrives periodisk ved lav-last — undersøg om den kun skal skrives ved
-   egentlige profilskift. Fjern samtidig `SystemMonitor`-tolerancen (1305/1328); `MainViewModel` og
-   `SkinStudioPage` kræver egne refactor-sessions.
+3. `items.json` (890 KB) + `gpu-power-saving-state.json`: kompakt JSON/coalesce, og fjern
+   `SystemMonitor`-tolerancen (1305/1328); `MainViewModel` og `SkinStudioPage` kræver egne refactor-sessions.
 
 ## Memory layout (gældende)
 - `CHAT_STATE.md` = NU (denne fil, ≤120 linjer, overskrives)

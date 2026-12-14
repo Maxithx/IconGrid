@@ -627,6 +627,12 @@ namespace IconGrid.Views.Launcher
             _layoutMenuController?.ArrangeWindowsFromPreset(presetName);
         }
 
+        /// <summary>Starts the daily update check (see <see cref="ViewModels.MainViewModel"/>).</summary>
+        public void StartAutomaticUpdateCheck()
+        {
+            _viewModel?.StartAutomaticUpdateCheck();
+        }
+
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
             // The OS close (X) must NEVER leave a headless launcher process behind.

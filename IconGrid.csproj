@@ -93,6 +93,10 @@
     <Content Include="figma-icons\About IconGrid.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="installer\IconGridUpdate.ps1">
+      <TargetPath>Tools\IconGridUpdate.ps1</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Native\FpsAgent\bin\$(Configuration)\IconGridFpsAgent.exe">
       <TargetPath>Tools\FpsAgent\IconGridFpsAgent.exe</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

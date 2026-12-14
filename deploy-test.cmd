@@ -35,6 +35,9 @@ REM so "%SRC%\*.exe" never covered it and the deployed agent silently stayed
 REM stale (last shipped build was 2026-07-23). Copy it explicitly.
 xcopy /y /q /i "%SRC%\Tools\FpsAgent\IconGridFpsAgent.exe" "%DST%\Tools\FpsAgent\" >nul
 
+REM Helper scripts shipped in Tools\ (the in-app updater runs IconGridUpdate.ps1 elevated).
+if exist "%SRC%\Tools\*.ps1" xcopy /y /q "%SRC%\Tools\*.ps1" "%DST%\Tools\" >nul
+
 REM Static UI assets that are still content files loaded with pack://siteoforigin
 REM MUST exist next to the EXE. They are assets, not user data/config, so they
 REM are safe to overwrite on every deploy. Hardware vendor logos are embedded as

@@ -174,6 +174,25 @@ public partial class App : System.Windows.Application
             // Supervise its heartbeat and restart it through the scheduled task.
             _monitorAgentWatchdog = new MonitorAgentWatchdog(WriteTrace);
             WriteTrace("Hardware monitor agent watchdog started.");
+
+            // Daily, silent update check. It only asks GitHub for the newest release; nothing is
+            // downloaded or installed until the user accepts on the About page.
+            if (MainWindow is IconGrid.Views.Launcher.MainWindow launcher)
+            {
+                System.Threading.Tasks.Task.Run(async () =>
+                {
+                    try
+                    {
+                        // Keep startup quiet: the check is not time critical.
+                        await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
+                        launcher.Dispatcher.Invoke(launcher.StartAutomaticUpdateCheck);
+                    }
+                    catch (Exception ex)
+                    {
+                        WriteTrace($"Automatic update check failed: {ex.Message}");
+                    }
+                });
+            }
         }
         catch (Exception ex)
         {
