@@ -24,6 +24,7 @@ public partial class TestSection : System.Windows.Controls.UserControl, INotifyP
     private string _summaryText = string.Empty;
     private string _traceLogInfo = string.Empty;
     private string _traceLogStatusText = string.Empty;
+    private string _diagnosticsExportStatus = string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -55,6 +56,12 @@ public partial class TestSection : System.Windows.Controls.UserControl, INotifyP
     {
         get => _traceLogStatusText;
         private set => SetField(ref _traceLogStatusText, value);
+    }
+
+    public string DiagnosticsExportStatus
+    {
+        get => _diagnosticsExportStatus;
+        private set => SetField(ref _diagnosticsExportStatus, value);
     }
 
     public TestSection()
@@ -502,6 +509,45 @@ public partial class TestSection : System.Windows.Controls.UserControl, INotifyP
         var cleared = AppTrace.Clear();
         RefreshTraceLogInfo();
         TraceLogStatusText = cleared ? "Trace log cleared." : "Could not clear the trace log.";
+    }
+
+    /// <summary>
+    /// Saves a sanitised support bundle (hardware summary, sensor list, snapshot, trace tail) as a
+    /// ZIP the user chooses. Nothing is uploaded; disk serial numbers and user names are removed.
+    /// </summary>
+    private async void ExportDiagnosticsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Export IconGrid diagnostics",
+            FileName = $"IconGrid-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
+            Filter = "Zip archive (*.zip)|*.zip",
+            DefaultExt = ".zip",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            OverwritePrompt = true
+        };
+
+        if (dialog.ShowDialog() != true)
+        {
+            DiagnosticsExportStatus = "Export cancelled.";
+            return;
+        }
+
+        DiagnosticsExportStatus = "Exporting...";
+        try
+        {
+            var target = dialog.FileName;
+            var appData = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "IconGrid");
+            await System.Threading.Tasks.Task
+                .Run(() => IconGrid.Helpers.Diagnostics.DiagnosticsExporter.Export(target, appData))
+                .ConfigureAwait(true);
+            DiagnosticsExportStatus = $"Saved: {target}";
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsExportStatus = $"Export failed: {ex.Message}";
+        }
     }
 
     private void RefreshTraceLogInfo()

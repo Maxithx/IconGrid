@@ -79,8 +79,8 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
 - Lokalisering **653 en / 653 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
 
 ## Working tree
-- **Committet + pushet (2026-12-14):** `21c65f1` "feat: hybrid-GPU telemetry, Armoury Crate detection, overlay meter
-  fixes" (25 filer, +1320/−230) — `main` = `origin/main`, arbejdstræet **rent**. Version `0.7.0-beta.7` (næste milestone: `-beta.8`).
+- **Committet + pushet (2026-12-14, slut):** `21c65f1` (hybrid-GPU/Armoury Crate/meter-fix), `94fef9e` (About-frysning async)
+  + denne commit (blæser-RPM via ATKACPI × 100, "Export diagnostics"-knap). `main` = `origin/main`, træet **rent**; version `0.7.0-beta.7`.
 
 ## Laptop-sync + hybrid-GPU (2026-12-14) — se `.local-state/sessions/2026-12-14.md`
 - Laptop-klonen hentet `6e7432c` → `fe6a427`; 3 laptop-fixes bevaret (committet i `21c65f1`): `deploy-test.cmd` `%~dp0`, Release-native-agent, `PositionFullWindow`-clamp.
@@ -89,12 +89,11 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
 - ✅ **Begge GPU'er** på Hardware-siden (`GpuSnapshot` + `SystemMonitor.GpuDevices`, 653/653 lok).
   Tema-fix: nye `HardwareGpuDevice*`-styles binder Foreground via Window (de gamle fejlede i DataTemplate → sort tekst).
   Tomme metrics skjules nu (`TextToVisibilityConverter`); APU viser delt VRAM (`D3D Shared Memory`).
-- ℹ️ **Blæser kan ikke vises på laptop'en**: LHM finder ingen fan-sensor (selv med EC slået til), `nvidia-smi` = N/A,
-  og ASUS ATKACPI/WMI giver kun et **fan-niveau** (`0x00110013/14 = 27`, uændret under 90 s fuld last; scan af
-  0x110000-0x110040 viser ingen RPM-lignende endpoints). Stationæren viser fans som før.
+- ✅ **Blæser-RPM LØST**: ASUS ATKACPI `DSTS 0x00110013/14` er **RPM/100** (24 → 2400 RPM, verificeret mod Armoury Crate) →
+  `AsusAtkFanReader` (read-only user-mode, ingen EC) som fallback i collectoren; GPU-listen viser også RPM. EC-forsøg via PawnIO lukkede maskinen ned → droppet.
 - ✅ **Armoury Crate-detektion** på Hardware → Motherboard (kun ASUS-boards): status Installeret/Ikke installeret
   + version + knap til ASUS-siden. `Helpers/Hardware/ArmouryCrateDetector.cs` (uninstall-nøgler, service, mappe). 657/657 lok.
-- Build 0/0 · deploy `C:\IconGrid` (DLL 2.413.568 B, 07:18:12) · `cli.mjs` = **PASS** (220 filer, 657/657 lok; SystemMonitor 1321/1328).
+- Build 0/0 · deploy `C:\IconGrid` (DLL 2.430.976, 20:18:25) · `cli.mjs` = **PASS** (223 filer, 657/657 lok). ✅ "Export diagnostics" (renset ZIP: summary/sensors/snapshot/trace-tail) i About → Debug/Test.
 
 ## Afventer bruger-test (kør fra `C:\IconGrid`)
 1. **Monitor-rækken** (live CPU/GPU-temp via shared memory, også efter watchdog-genstart) og

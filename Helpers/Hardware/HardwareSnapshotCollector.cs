@@ -98,6 +98,16 @@ public sealed class HardwareSnapshotCollector : IDisposable
         var cpuVoltage = CaptureCpuVoltage();
         var cpuPower = CaptureCpuPower();
         var cpuFan = CaptureCpuFan();
+
+        // ASUS laptops expose no fan channel to LibreHardwareMonitor or NVML; the vendor ATKACPI
+        // driver returns the fan speeds in 100 RPM steps (value 34 = 3400 RPM, verified against
+        // Armoury Crate). User-mode read-only call — no EC port access.
+        if (cpuFan == null || gpuFan == null)
+        {
+            var (asusCpuFan, asusGpuFan) = AsusAtkFanReader.TryReadRpm();
+            cpuFan ??= asusCpuFan;
+            gpuFan ??= asusGpuFan;
+        }
         var gpuVoltage = primaryGpu == null ? null : ReadGpuVoltage(primaryGpu);
         var smoothedCpuUsage = cpuUsage.HasValue ? SmoothCpuUsage(cpuUsage.Value) : (double?)null;
         var displayCpuUsage = smoothedCpuUsage.HasValue ? Math.Clamp(smoothedCpuUsage.Value, 1d, 100d) : (double?)null;
@@ -125,7 +135,7 @@ public sealed class HardwareSnapshotCollector : IDisposable
             CpuFan = cpuFan,
             GpuVoltage = gpuVoltage,
             GpuName = _gpuName,
-            Gpus = CaptureGpuDevices(primaryGpu),
+            Gpus = CaptureGpuDevices(primaryGpu, gpuFan),
             IsPawnIoAvailable = pawnIoAvailable
         };
     }
@@ -135,7 +145,7 @@ public sealed class HardwareSnapshotCollector : IDisposable
     /// APU/iGPU plus a discrete card, and the APU genuinely has no voltage/power/fan sensors —
     /// showing both rows is what makes that difference visible instead of looking like a bug.
     /// </summary>
-    private List<GpuSnapshot> CaptureGpuDevices(IHardware? primaryGpu)
+    private List<GpuSnapshot> CaptureGpuDevices(IHardware? primaryGpu, string? primaryGpuFan)
     {
         var devices = new List<GpuSnapshot>();
 
@@ -162,7 +172,9 @@ public sealed class HardwareSnapshotCollector : IDisposable
                     MemoryClock = ReadGpuMemoryClock(hardware),
                     MemoryUsage = ReadGpuMemoryUsage(hardware),
                     Power = ReadGpuPower(hardware),
-                    Fan = ReadGpuFan(hardware),
+                    Fan = ReferenceEquals(hardware, primaryGpu)
+                        ? ReadGpuFan(hardware) ?? primaryGpuFan
+                        : ReadGpuFan(hardware),
                     Voltage = ReadGpuVoltage(hardware)
                 });
             }
