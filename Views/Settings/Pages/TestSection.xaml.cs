@@ -62,11 +62,26 @@ public partial class TestSection : System.Windows.Controls.UserControl, INotifyP
         InitializeComponent();
     }
 
-    private void UserControl_Loaded(object sender, RoutedEventArgs e)
+    private async void UserControl_Loaded(object sender, RoutedEventArgs e)
     {
         Loaded -= UserControl_Loaded;
-        ProcessInfo = BuildProcessInfo();
-        StartupDiagnosticsInfo = BuildStartupDiagnosticsInfo();
+
+        // Keep the cheap identity line visible immediately and flag that the heavy diagnostics
+        // (WMI Win32_Process queries + schtasks.exe /Query /V) are still being collected on the
+        // worker thread. Without this the section looked empty while it was loading.
+        SummaryText = BuildSummaryText() + "    Loading data...";
+
+        // These builders block: BuildProcessInfo runs WMI queries against Win32_Process and
+        // BuildStartupDiagnosticsInfo starts schtasks.exe /Query /FO LIST /V and waits for it.
+        // Running them on the UI thread froze the whole app for ~8 s when the About page opened
+        // (measured: ShowPage 12 ms, first render settled 8327 ms). Build the text on a worker
+        // thread and hand only the finished strings back to the dispatcher.
+        var (processInfo, startupInfo) = await System.Threading.Tasks.Task
+            .Run(() => (BuildProcessInfo(), BuildStartupDiagnosticsInfo()))
+            .ConfigureAwait(true);
+
+        ProcessInfo = processInfo;
+        StartupDiagnosticsInfo = startupInfo;
         SummaryText = BuildSummaryText();
         RefreshTraceLogInfo();
     }

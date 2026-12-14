@@ -293,8 +293,12 @@ namespace IconGrid.Views
 
         private void AboutNavButton_Click(object sender, RoutedEventArgs e)
         {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             SetHardwareSubmenuOpen(false);
-            ShowPage(new AboutPage(), AboutNavButton);
+            var page = new AboutPage();
+            IconGrid.Helpers.Logging.AppTrace.Write(
+                $"[Settings] AboutPage created (click → constructor) in {stopwatch.ElapsedMilliseconds} ms");
+            ShowPage(page, AboutNavButton);
         }
 
         private void HelpNavButton_Click(object sender, RoutedEventArgs e)

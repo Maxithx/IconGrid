@@ -79,11 +79,11 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
 - Lokalisering **653 en / 653 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
 
 ## Working tree
-- **Committet + pushet:** `55b4885` (Figma-ikon) og `0e0fd05` (disk-skrivninger, I/O-tællinger, gruppering,
-  dividere) — `main` = `origin/main`. **Ikke committet:** opdateringsfunktionen (fase 1+2) — afventer test.
+- **Committet + pushet (2026-12-14):** `21c65f1` "feat: hybrid-GPU telemetry, Armoury Crate detection, overlay meter
+  fixes" (25 filer, +1320/−230) — `main` = `origin/main`, arbejdstræet **rent**. Version `0.7.0-beta.7` (næste milestone: `-beta.8`).
 
 ## Laptop-sync + hybrid-GPU (2026-12-14) — se `.local-state/sessions/2026-12-14.md`
-- Laptop-klonen hentet `6e7432c` → `fe6a427`; 3 laptop-fixes bevaret (staged, ej committet): `deploy-test.cmd` `%~dp0`, Release-native-agent, `PositionFullWindow`-clamp.
+- Laptop-klonen hentet `6e7432c` → `fe6a427`; 3 laptop-fixes bevaret (committet i `21c65f1`): `deploy-test.cmd` `%~dp0`, Release-native-agent, `PositionFullWindow`-clamp.
 - ✅ **Hybrid-GPU-fix**: `SelectPrimaryGpu()` (NVIDIA → dedikeret VRAM → ikke-integreret) bruges nu af ALLE GPU-felter.
   Overlay/Hardware viste APU'ens 200 MHz; nu 1005 MHz, spænding 0,6313 V, effekt 21 W. Stationæren uændret (ét GPU-node).
 - ✅ **Begge GPU'er** på Hardware-siden (`GpuSnapshot` + `SystemMonitor.GpuDevices`, 653/653 lok).
