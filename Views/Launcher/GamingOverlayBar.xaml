@@ -227,6 +227,7 @@
                                        Text="{Binding DataContext.SystemMonitor.CpuUsagePercent, RelativeSource={RelativeSource AncestorType=ItemsControl}, StringFormat={}{0:0}%}" />
                             <Border Width="{Binding MeterWidthValue}" Height="{Binding MeterHeightValue}"
                                     Background="#22000000"
+                                    ToolTip="{Binding DataContext.SystemMonitor.CpuUsage, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     BorderBrush="{Binding DataContext.GamingOverlaySkin.CpuMeterBorderBrush, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     BorderThickness="1" CornerRadius="2">
                                 <Grid ClipToBounds="True">
@@ -272,6 +273,7 @@
                                        Text="{Binding DataContext.SystemMonitor.GpuUsagePercent, RelativeSource={RelativeSource AncestorType=ItemsControl}, StringFormat={}{0:0}%}" />
                             <Border Width="{Binding MeterWidthValue}" Height="{Binding MeterHeightValue}"
                                     Background="#22000000"
+                                    ToolTip="{Binding DataContext.SystemMonitor.GpuUsage, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     BorderBrush="{Binding DataContext.GamingOverlaySkin.GpuMeterBorderBrush, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     BorderThickness="1" CornerRadius="2">
                                 <Grid ClipToBounds="True">
@@ -328,7 +330,8 @@
                             <TextBlock Style="{StaticResource OverlayMeterTextStyle}" Margin="0,0,6,0"
                                        Visibility="{Binding ShowPercent, Converter={StaticResource BoolToVisibility}}"
                                        Text="{Binding DataContext.SystemMonitor.CpuUsagePercent, RelativeSource={RelativeSource AncestorType=ItemsControl}, StringFormat={}{0:0}%}" />
-                            <Grid Width="16" Height="16" VerticalAlignment="Center">
+                            <Grid Width="16" Height="16" VerticalAlignment="Center"
+                                  ToolTip="{Binding DataContext.SystemMonitor.CpuUsage, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
                                 <Ellipse Stroke="{Binding DataContext.GamingOverlaySkin.CpuMeterBorderBrush, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                          StrokeThickness="2" />
                                 <Path Width="16" Height="16" StrokeThickness="2"
@@ -370,7 +373,8 @@
                             <TextBlock Style="{StaticResource OverlayMeterTextStyle}" Margin="0,0,6,0"
                                        Visibility="{Binding ShowPercent, Converter={StaticResource BoolToVisibility}}"
                                        Text="{Binding DataContext.SystemMonitor.GpuUsagePercent, RelativeSource={RelativeSource AncestorType=ItemsControl}, StringFormat={}{0:0}%}" />
-                            <Grid Width="16" Height="16" VerticalAlignment="Center">
+                            <Grid Width="16" Height="16" VerticalAlignment="Center"
+                                  ToolTip="{Binding DataContext.SystemMonitor.GpuUsage, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
                                 <Ellipse Stroke="{Binding DataContext.GamingOverlaySkin.GpuMeterBorderBrush, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                          StrokeThickness="2" />
                                 <Path Width="16" Height="16" StrokeThickness="2"
@@ -424,6 +428,7 @@
                                        Text="{Binding DataContext.SystemMonitor.CpuUsagePercent, RelativeSource={RelativeSource AncestorType=ItemsControl}, StringFormat={}{0:0}%}" />
                             <Border Width="{Binding MeterWidthValue}" Height="{Binding MeterHeightValue}"
                                     Background="#22000000" ClipToBounds="True"
+                                    ToolTip="{Binding DataContext.SystemMonitor.CpuUsage, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     BorderBrush="{Binding DataContext.GamingOverlaySkin.CpuMeterBorderBrush, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     BorderThickness="1" CornerRadius="2">
                                 <Grid ClipToBounds="True">
@@ -481,6 +486,7 @@
                                        Text="{Binding DataContext.SystemMonitor.GpuUsagePercent, RelativeSource={RelativeSource AncestorType=ItemsControl}, StringFormat={}{0:0}%}" />
                             <Border Width="{Binding MeterWidthValue}" Height="{Binding MeterHeightValue}"
                                     Background="#22000000" ClipToBounds="True"
+                                    ToolTip="{Binding DataContext.SystemMonitor.GpuUsage, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     BorderBrush="{Binding DataContext.GamingOverlaySkin.GpuMeterBorderBrush, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     BorderThickness="1" CornerRadius="2">
                                 <Grid ClipToBounds="True">

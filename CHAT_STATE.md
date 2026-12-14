@@ -4,7 +4,7 @@
 > **Rule: rewrite this file every session — never append. Budget ≤120 lines. Numbers must come from the CLI.**
 
 ## Current date
-2026-12-11
+2026-12-14
 
 ## Current status — disk-skrivninger skåret ned (~8×)
 
@@ -52,25 +52,14 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
   `SettingsSubtextForeground` (rettet: den viste sort tekst på mørkt tema — nu #94A3B8 i mørkt,
   #3F3F46 i lyst, verificeret i smoke-harnesset). Valget gemmes ikke (ingen config-skrivning).
   3 nye lokaliseringsnøgler → **636 en / 636 da**.
-- ⏳ **Mangler bruger-test** — se "Afventer bruger-test".
 
-## Målinger (denne session)
-- `monitor-state.json`: før 32.187 B @ 1 Hz ≈ 2,7 GB/døgn → nu kun hvert 10. s (live-data i RAM)
-- IconGrid I/O (idle) **~3,8 KB/s** (før ≥32 KB/s) · `trace.log` 0 B vækst
+## Målinger (2026-12-11)
+- `monitor-state.json` gik fra 32.187 B @ 1 Hz (≈2,7 GB/døgn) til hvert 10. s · IconGrid idle I/O **~3,8 KB/s** · `trace.log` 0 B vækst
 
-
-
-## Brave/SSD-analyse (2026-12-11)
-- **"Skrivning/I alt" er process-I/O (filer + pipes + netværk), ikke SSD-skrivning.** Målt 60 s med 8 faner
-  + YouTube: Brave 58,5 MB "write" (renderer 38,9 MB ↔ GPU 42 MB read = IPC, netværk 19,6 MB), mens
-  **hele C: kun skrev 12,6 MB** og Braves profil voksede **566 KB** → de 4,97 GB ≈ video-streamen (~11 Mbps).
-- **Drev-tabellen viste altid 0 B/s:** den formatted WMI-klasse returnerer 0 her; `LogicalDiskActivityReader`
-  bruger nu **raw + delta** (PercentDiskTime 100-ns, CurrentDiskQueueLength) → verificeret 78 MB/s.
-- ✅ **Pane-divideren er altid synlig (8 px) OG trækbar** — også når en pane er foldet sammen: deltaet fordeles mellem de to synlige paneler (custom `DragDelta`; Auto-rækken røres ikke og GridSplitter's egen resize nulstilles). Harness-verificeret.
-- ✅ **Sidebar-ikon for Ressourcer** bruger `figma-icons/Resources.png` (sidste Segoe-glyph `E9D9`); tilføjet
-  som `<Content>` i `IconGrid.csproj` (eksplicitte entries — ikke wildcard), så den er med i build + deploy.
-- **UI forklarer tallene + "Nulstil historik" virker:** tooltips (`ResourceMonitorIoHint` /
-  `ResourceMonitorWriteTotalsNote`) med YouTube-eksemplet; reset bruger nu et **offset pr. program**.
+## Brave/SSD-analyse (2026-12-11) — kort
+- "Skrivning/I alt" er **process-I/O** (filer+pipes+netværk), ikke SSD-skrivning: Brave 58,5 MB "write" mens C: kun skrev 12,6 MB (video-stream).
+- Drev-tabellen brugte en WMI-klasse der altid gav 0 → nu raw+delta (`PercentDiskTime`, `CurrentDiskQueueLength`), verificeret 78 MB/s.
+- Pane-divider altid synlig/trækbar (også foldet) · Ressourcer-ikon fra `figma-icons/Resources.png` · tooltips + "Nulstil historik" pr. program.
 
 ## Indbygget opdatering (fase 1+2 — 2026-12-11)
 - `Helpers/Updates/`: `SemVer` (prerelease-regler) + `UpdateService` (GitHub Releases, dagligt tjek med ETag,
@@ -84,15 +73,28 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
   Diagnostics → "Simulate update (test feed)". Næste: UAC-fri via scheduled task, delta (`files.json`), signing.
 
 ## Architecture status (maskin-verificeret — kør selv `node tools\mcp-notes-server\src\cli.mjs`)
-- 215 `.cs`-filer scannet · **0 violations** · 3 dokumenterede tolerancer (review 2026-12-31):
-  `MainViewModel.cs` 2170/2170 · `SkinStudioPage.xaml.cs` 1364/1364 · `SystemMonitor.cs` **1305/1328**
-  (faldt fra 1340 da snapshot-læsningen flyttede til `MonitorStateChannel`)
+- 219 `.cs`-filer scannet · **0 violations** · 3 dokumenterede tolerancer (review 2026-12-31):
+  `MainViewModel.cs` 2170/2170 · `SkinStudioPage.xaml.cs` 1364/1364 · `SystemMonitor.cs` **1321/1328**
 - Version `0.7.0-beta.7` konsistent (AssemblyInfo.cs + README.md) — **ingen version bump** denne session
-- Lokalisering **651 en / 651 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
+- Lokalisering **653 en / 653 da** · ingen staged secrets · 6 pre-existing XAML-danske linjer (warning)
 
 ## Working tree
 - **Committet + pushet:** `55b4885` (Figma-ikon) og `0e0fd05` (disk-skrivninger, I/O-tællinger, gruppering,
   dividere) — `main` = `origin/main`. **Ikke committet:** opdateringsfunktionen (fase 1+2) — afventer test.
+
+## Laptop-sync + hybrid-GPU (2026-12-14) — se `.local-state/sessions/2026-12-14.md`
+- Laptop-klonen hentet `6e7432c` → `fe6a427`; 3 laptop-fixes bevaret (staged, ej committet): `deploy-test.cmd` `%~dp0`, Release-native-agent, `PositionFullWindow`-clamp.
+- ✅ **Hybrid-GPU-fix**: `SelectPrimaryGpu()` (NVIDIA → dedikeret VRAM → ikke-integreret) bruges nu af ALLE GPU-felter.
+  Overlay/Hardware viste APU'ens 200 MHz; nu 1005 MHz, spænding 0,6313 V, effekt 21 W. Stationæren uændret (ét GPU-node).
+- ✅ **Begge GPU'er** på Hardware-siden (`GpuSnapshot` + `SystemMonitor.GpuDevices`, 653/653 lok).
+  Tema-fix: nye `HardwareGpuDevice*`-styles binder Foreground via Window (de gamle fejlede i DataTemplate → sort tekst).
+  Tomme metrics skjules nu (`TextToVisibilityConverter`); APU viser delt VRAM (`D3D Shared Memory`).
+- ℹ️ **Blæser kan ikke vises på laptop'en**: LHM finder ingen fan-sensor (selv med EC slået til), `nvidia-smi` = N/A,
+  og ASUS ATKACPI/WMI giver kun et **fan-niveau** (`0x00110013/14 = 27`, uændret under 90 s fuld last; scan af
+  0x110000-0x110040 viser ingen RPM-lignende endpoints). Stationæren viser fans som før.
+- ✅ **Armoury Crate-detektion** på Hardware → Motherboard (kun ASUS-boards): status Installeret/Ikke installeret
+  + version + knap til ASUS-siden. `Helpers/Hardware/ArmouryCrateDetector.cs` (uninstall-nøgler, service, mappe). 657/657 lok.
+- Build 0/0 · deploy `C:\IconGrid` (DLL 2.413.568 B, 07:18:12) · `cli.mjs` = **PASS** (220 filer, 657/657 lok; SystemMonitor 1321/1328).
 
 ## Afventer bruger-test (kør fra `C:\IconGrid`)
 1. **Monitor-rækken** (live CPU/GPU-temp via shared memory, også efter watchdog-genstart) og
@@ -107,10 +109,8 @@ processer), `trace.log` = 0 B vækst, `monitor-state.json` skrives kun hvert 10.
 ## Gode næste skridt (hvis mere skal skæres)
 1. **`fps-state.json` 10 Hz under spil** (≈1,7 KB/s + 600 renames/min): læs FPS fra native-agentens
    shared memory (`NativeFpsSharedMemory.TryRead`) i `SystemMonitor` og skriv filen kun som fallback.
-2. **Heartbeat uden indhold**: watchdogen (30 s-grænse) kan læse `CapturedTicks` fra
-   `MonitorStateChannel` i stedet for fil-mtime → `monitor-state.json` kan skrives sjældnere (fx 60 s).
-3. `items.json` (890 KB) + `gpu-power-saving-state.json`: kompakt JSON/coalesce, og fjern
-   `SystemMonitor`-tolerancen (1305/1328); `MainViewModel` og `SkinStudioPage` kræver egne refactor-sessions.
+2. **Heartbeat uden indhold**: watchdogen kan læse `CapturedTicks` fra `MonitorStateChannel` i stedet for fil-mtime → færre `monitor-state.json`-skrivninger.
+3. `items.json` (890 KB) + `gpu-power-saving-state.json`: kompakt JSON/coalesce; fjern `SystemMonitor`-tolerancen (1321/1328).
 
 ## Memory layout (gældende)
 - `CHAT_STATE.md` = NU (denne fil, ≤120 linjer, overskrives)

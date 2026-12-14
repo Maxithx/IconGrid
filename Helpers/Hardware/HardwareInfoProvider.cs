@@ -57,6 +57,7 @@ public static class HardwareInfoProvider
         }
 
         var (chipset, isAmdChipset) = DetectChipset(cpuVendor, model);
+        var hasArmouryCrate = ArmouryCrateDetector.IsInstalled(out var armouryCrateVersion);
 
         return new HardwareBoardInfo
         {
@@ -64,7 +65,9 @@ public static class HardwareInfoProvider
             Model = model,
             BiosVersion = biosVersion,
             Chipset = chipset,
-            IsAmdChipset = isAmdChipset
+            IsAmdChipset = isAmdChipset,
+            IsArmouryCrateInstalled = hasArmouryCrate,
+            ArmouryCrateVersion = armouryCrateVersion ?? string.Empty
         };
     }
 
@@ -841,6 +844,17 @@ public sealed class HardwareBoardInfo
     public string BiosVersion { get; init; } = "--";
     public string Chipset { get; init; } = "--";
     public bool IsAmdChipset { get; init; }
+
+    /// <summary>True when ASUS Armoury Crate (or its Lite Service) is installed.</summary>
+    public bool IsArmouryCrateInstalled { get; init; }
+
+    /// <summary>Installed Armoury Crate version ("") when it was found via a path/service only.</summary>
+    public string ArmouryCrateVersion { get; init; } = string.Empty;
+
+    /// <summary>True when the board is an ASUS one (vendor link is only relevant there).</summary>
+    public bool IsAsusBoard =>
+        Manufacturer.Contains("ASUS", StringComparison.OrdinalIgnoreCase) ||
+        Model.Contains("ASUS", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed class HardwareProcessorInfo

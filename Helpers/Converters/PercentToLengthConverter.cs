@@ -36,11 +36,39 @@ namespace IconGrid.Helpers
             return max * (percent / 100.0);
         }
 
-        private static double ToDouble(object? value, double fallback) =>
-            value != null &&
-            double.TryParse(value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-                ? parsed
-                : fallback;
+        /// <summary>
+        /// Reads a number without going through the current culture: WPF hands over boxed
+        /// numeric values, and formatting those with a Danish culture ("47,016…") and parsing
+        /// them back with InvariantCulture silently failed — the CPU meter therefore stayed
+        /// empty while the GPU meter (an integer value) worked.
+        /// </summary>
+        private static double ToDouble(object? value, double fallback)
+        {
+            switch (value)
+            {
+                case double d:
+                    return d;
+                case float f:
+                    return f;
+                case int i:
+                    return i;
+                case long l:
+                    return l;
+                case decimal m:
+                    return (double)m;
+                case string text when TryParsePercentText(text, out var parsed):
+                    return parsed;
+                default:
+                    return fallback;
+            }
+        }
+
+        private static bool TryParsePercentText(string text, out double value)
+        {
+            var trimmed = text.Trim().TrimEnd('%').Trim();
+            return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                   double.TryParse(trimmed, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+        }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
             throw new NotSupportedException();

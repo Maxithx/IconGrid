@@ -53,11 +53,38 @@ namespace IconGrid.Helpers
             return geometry;
         }
 
-        private static double ToDouble(object? value, double fallback = 0.0) =>
-            value != null &&
-            double.TryParse(value.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-                ? parsed
-                : fallback;
+        /// <summary>
+        /// Reads a number without a string round-trip: formatting a boxed double with the
+        /// current (Danish) culture yields "47,2" and parsing that with InvariantCulture fails,
+        /// which left ring meters frozen at zero for non-integer values.
+        /// </summary>
+        private static double ToDouble(object? value, double fallback = 0.0)
+        {
+            switch (value)
+            {
+                case double d:
+                    return d;
+                case float f:
+                    return f;
+                case int i:
+                    return i;
+                case long l:
+                    return l;
+                case decimal m:
+                    return (double)m;
+                case string text:
+                    var trimmed = text.Trim().TrimEnd('%').Trim();
+                    if (double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var invariant) ||
+                        double.TryParse(trimmed, NumberStyles.Float, CultureInfo.CurrentCulture, out invariant))
+                    {
+                        return invariant;
+                    }
+
+                    return fallback;
+                default:
+                    return fallback;
+            }
+        }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
             throw new NotSupportedException();

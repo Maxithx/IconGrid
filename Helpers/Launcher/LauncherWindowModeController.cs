@@ -202,8 +202,24 @@ namespace IconGrid.Helpers
 
         public void PositionFullWindow()
         {
-            if (_viewModel.TryGetSavedWindowPosition(out var left, out var top))
+            var width = _viewModel.WindowDesiredWidth;
+            var height = _viewModel.WindowDesiredHeightEffective;
+
+            if (_viewModel.TryGetSavedWindowPosition(out var savedLeft, out var savedTop))
             {
+                // The saved position may point off every currently attached screen: it can have
+                // been saved while a larger or second monitor was connected (e.g. an ultrawide or
+                // a display to the right). Applying it unclamped made the launcher start completely
+                // off-screen, which looks exactly like "IconGrid starts but the launcher is gone".
+                // Clamp against the monitor the saved rectangle belongs to (or the nearest one) and
+                // persist the corrected position so the fix survives the next restart.
+                var savedArea = WindowWorkAreaHelper.GetWorkAreaDipForBounds(savedLeft, savedTop, width, height);
+                var (left, top) = WindowWorkAreaHelper.Clamp(savedLeft, savedTop, width, height, savedArea);
+                if (Math.Abs(left - savedLeft) > 0.5 || Math.Abs(top - savedTop) > 0.5)
+                {
+                    _viewModel.SaveWindowPosition(left, top);
+                }
+
                 _window.Left = left;
                 _window.Top = top;
 
@@ -227,8 +243,6 @@ namespace IconGrid.Helpers
             }
 
             var area = WindowWorkAreaHelper.GetWorkAreaDip(_window);
-            var width = _viewModel.WindowDesiredWidth;
-            var height = _viewModel.WindowDesiredHeight;
             const double defaultTopOffset = 20;
             _window.Left = area.Left + Math.Max(0, (area.Width - width) / 2);
             _window.Top = area.Top + defaultTopOffset;

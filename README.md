@@ -81,6 +81,7 @@ IconGrid can arrange open windows into a saved layout and run it directly from t
 
 - Live CPU, GPU, ping, and network telemetry in the launcher top bar powered by `LibreHardwareMonitorLib` and the elevated hardware agent.
 - Detailed GPU telemetry includes hotspot, core and memory clock, VRAM usage, power draw, fan speed, and voltage.
+- On a hybrid machine (integrated APU plus discrete card) the Hardware page lists every graphics device, while the monitor row and the gaming overlay report the primary (discrete) card — the one that actually renders frames.
 - FPS capture uses a passive ETW-based pipeline with a separate native FPS worker — no injection, no DLL detours, and no graphics API hooking.
 - Detailed sensor and diagnostic data lives on the **Hardware** page; see [Hardware tools](#hardware-tools).
 

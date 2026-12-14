@@ -189,6 +189,12 @@ namespace IconGrid.Helpers
         public string GpuUsage { get => _gpuUsage; private set { _gpuUsage = value; OnPropertyChanged(); } }
         public double GpuUsagePercent { get => _gpuUsagePercent; private set { _gpuUsagePercent = value; OnPropertyChanged(); } }
         public string GpuName { get => _gpuName; private set { _gpuName = value; OnPropertyChanged(); } }
+
+        /// <summary>Every graphics device (primary card first); drives the Hardware page list.</summary>
+        public IReadOnlyList<GpuSnapshot> GpuDevices { get; private set; } = Array.Empty<GpuSnapshot>();
+
+        /// <summary>True when the machine has more than one graphics device.</summary>
+        public bool HasMultipleGpus => GpuDevices.Count > 1;
         public string DownloadStatus { get => _downloadStatus; private set { _downloadStatus = value; OnPropertyChanged(); NotifyDownloadPartsChanged(); } }
         public string UploadStatus { get => _uploadStatus; private set { _uploadStatus = value; OnPropertyChanged(); NotifyUploadPartsChanged(); } }
 
@@ -512,6 +518,21 @@ namespace IconGrid.Helpers
                     }
 
                     IsPawnIoAvailable = hardware.IsPawnIoAvailable;
+
+                    // One trace line per 10 s proving which GPU feeds the overlay/monitor row.
+                    MonitorDiagnostics.MaybeLog(
+                        hardware.CapturedAtUtc, GpuName, GpuClock, GpuTemp, GpuHotspot, GpuPower, GpuUsage,
+                        FpsStatus, IsInGame, GpuDevices.Count, CpuUsagePercent, GpuUsagePercent);
+
+                    // Only rebind the Hardware page GPU list when a value actually changed —
+                    // otherwise the ItemsControl would rebuild its rows every second.
+                    var gpuDevices = hardware.Gpus ?? new List<GpuSnapshot>();
+                    if (!gpuDevices.SequenceEqual(GpuDevices))
+                    {
+                        GpuDevices = gpuDevices;
+                        OnPropertyChanged(nameof(GpuDevices));
+                        OnPropertyChanged(nameof(HasMultipleGpus));
+                    }
                     ApplyDisks(hardware.Disks);
                 }
 

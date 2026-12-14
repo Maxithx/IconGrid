@@ -125,6 +125,17 @@ namespace IconGrid.Views
             UpdateOverlayMetrics();
             ApplyPositionPreset();
             ApplyLayout();
+
+            // Diagnostics (trace.log only): proves which view model / values the overlay bindings
+            // resolve against, so "the CPU meter is empty" can be traced to data vs. template.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var monitor = _viewModel.SystemMonitor;
+                IconGrid.Helpers.Logging.AppTrace.Write(
+                    $"[Overlay] dc={DataContext?.GetType().Name} sameVm={ReferenceEquals(DataContext, _viewModel)} " +
+                    $"cpu%={monitor.CpuUsagePercent:F0} gpu%={monitor.GpuUsagePercent:F0} " +
+                    $"cpuText={monitor.CpuUsage} gpuText={monitor.GpuUsage}");
+            }), System.Windows.Threading.DispatcherPriority.Background);
         }
 
         /// <summary>

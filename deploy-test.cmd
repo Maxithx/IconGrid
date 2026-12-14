@@ -15,7 +15,9 @@ taskkill /f /im IconGridFpsAgent.exe >nul 2>&1
 timeout /t 2 /nobreak >nul
 
 echo Copying runtime files...
-set SRC=E:\IconGrid-GitHub\bin\Debug\net10.0-windows10.0.22621.0
+REM Derive the build folder from this script's own location so the deploy works from
+REM any worktree/drive (the repo has moved between E:\IconGrid-GitHub and C:\THX-Projekter\IconGrid-GitHub).
+set SRC=%~dp0bin\Debug\net10.0-windows10.0.22621.0
 set DST=C:\icongrid
 
 REM Only copy DLLs, EXEs, and supporting runtime files — skip data/config files
@@ -33,7 +35,15 @@ if exist "%SRC%\runtimes" xcopy /y /q /e /i "%SRC%\runtimes" "%DST%\runtimes" >n
 REM The native FPS agent lives in a SUBFOLDER. xcopy without /s does NOT recurse,
 REM so "%SRC%\*.exe" never covered it and the deployed agent silently stayed
 REM stale (last shipped build was 2026-07-23). Copy it explicitly.
+REM
+REM IMPORTANT: only the RELEASE native agent may be deployed. A Debug-config agent links the
+REM DEBUG CRT (MSVCP140D.dll / VCRUNTIME140D.dll / VCRUNTIME140_1D.dll / ucrtbased.dll) and
+REM dies instantly on a machine without the Visual C++ toolset — the user saw four
+REM "programmet kan ikke fortsætte, fordi ...D.dll ikke blev fundet" dialogs at startup.
+REM IconGrid.csproj now copies Native\FpsAgent\bin\Release by default
+REM (override with -p:FpsAgentNativeConfiguration=Debug when debugging the native agent).
 xcopy /y /q /i "%SRC%\Tools\FpsAgent\IconGridFpsAgent.exe" "%DST%\Tools\FpsAgent\" >nul
+if errorlevel 1 echo WARNING: Tools\FpsAgent\IconGridFpsAgent.exe was NOT found in the build output - the FPS agent will not work.
 
 REM Helper scripts shipped in Tools\ (the in-app updater runs IconGridUpdate.ps1 elevated).
 if exist "%SRC%\Tools\*.ps1" xcopy /y /q "%SRC%\Tools\*.ps1" "%DST%\Tools\" >nul

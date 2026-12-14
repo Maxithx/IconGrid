@@ -487,9 +487,17 @@ namespace IconGrid.Views
             if (page == null || SettingsContentHost == null)
                 return;
 
+            // Diagnostic: a page that "freezes IconGrid" must show up here as a missing "done"
+            // line or a large elapsed time. Only writes while trace logging is enabled.
+            var started = DateTime.UtcNow;
+            IconGrid.Helpers.Logging.AppTrace.Write($"[Settings] ShowPage {page.GetType().Name} begin");
+
             page.DataContext = _viewModel;
             SettingsContentHost.Content = page;
             HighlightNavButton(navButton);
+
+            IconGrid.Helpers.Logging.AppTrace.Write(
+                $"[Settings] ShowPage {page.GetType().Name} done in {(DateTime.UtcNow - started).TotalMilliseconds:F0} ms");
         }
 
         private void HighlightNavButton(WpfButton? navButton)

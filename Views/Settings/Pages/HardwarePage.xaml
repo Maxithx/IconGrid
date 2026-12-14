@@ -163,6 +163,39 @@
                                             ToolTip="{Binding HardwareAmdChipsetDriversText}"
                                             Visibility="{Binding Overview.Board.IsAmdChipset, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource BoolToVisibilityConverter}}" />
                                 </Grid>
+                                <!-- ASUS Armoury Crate: the vendor tool that exposes laptop fan curves/EC values. -->
+                                <Grid Margin="0,18,0,0"
+                                      helpers:DevInspector.Metadata="Armoury Crate row -> Views/HardwarePage.xaml"
+                                      Visibility="{Binding Overview.Board.IsAsusBoard, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding HardwareArmouryCrateLabelText}"
+                                                   Style="{StaticResource TemplateSmallTextStyle}" />
+                                        <TextBlock Margin="0,4,0,0"
+                                                   Style="{StaticResource TemplateCardTitleStyle}"
+                                                   Text="{Binding HardwareArmouryCrateInstalledText}"
+                                                   Visibility="{Binding Overview.Board.IsArmouryCrateInstalled, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <TextBlock Margin="0,4,0,0"
+                                                   Style="{StaticResource TemplateCardTitleStyle}"
+                                                   Text="{Binding HardwareArmouryCrateMissingText}"
+                                                   Visibility="{Binding Overview.Board.IsArmouryCrateInstalled, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                                        <TextBlock Margin="0,2,0,0"
+                                                   FontSize="12"
+                                                   Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                   Text="{Binding Overview.Board.ArmouryCrateVersion, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            Margin="18,0,0,0"
+                                            VerticalAlignment="Center"
+                                            Padding="10,6"
+                                            Style="{StaticResource HardwareProfileButtonStyle}"
+                                            Click="OpenArmouryCrate_Click"
+                                            Content="{Binding HardwareArmouryCrateGetLinkText}"
+                                            ToolTip="{Binding HardwareArmouryCrateGetLinkText}" />
+                                </Grid>
                                 </StackPanel>
                             </Expander.Content>
                         </Expander>
@@ -744,6 +777,115 @@
                                                 </StackPanel>
                                             </Border>
                                         </WrapPanel>
+                                        <!-- Per-device rows. A hybrid laptop has an integrated APU/iGPU and a
+                                             discrete card; only the discrete one exposes voltage/power/fan
+                                             sensors, so listing both makes that difference explicit. The
+                                             gauges above and the monitor row/overlay keep using the primary
+                                             (discrete) card. -->
+                                        <StackPanel Margin="0,18,0,0"
+                                                    helpers:DevInspector.Metadata="Hardware GPU devices -> Views/HardwarePage.xaml"
+                                                    Visibility="{Binding DataContext.SystemMonitor.HasMultipleGpus, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <TextBlock Style="{StaticResource TemplateSectionTitleStyle}"
+                                                       Text="{Binding DataContext.HardwareGpuListTitleText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                            <ItemsControl Margin="0,10,0,0"
+                                                          ItemsSource="{Binding DataContext.SystemMonitor.GpuDevices, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border Margin="0,0,0,10"
+                                                                Style="{StaticResource HardwareMetricTileStyle}"
+                                                                HorizontalAlignment="Stretch">
+                                                            <StackPanel>
+                                                                <StackPanel Orientation="Horizontal">
+                                                                    <TextBlock Style="{StaticResource HardwareGpuDeviceTitleStyle}"
+                                                                               TextWrapping="Wrap"
+                                                                               Text="{Binding Name}" />
+                                                                    <TextBlock Margin="8,0,0,0"
+                                                                               VerticalAlignment="Center"
+                                                                               FontSize="11"
+                                                                               Text="{Binding DataContext.HardwareGpuPrimaryTagText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                               Foreground="{Binding DataContext.SettingsSubtextForeground, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}"
+                                                                               Visibility="{Binding IsPrimary, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                                </StackPanel>
+                                                                <WrapPanel Margin="0,8,0,0">
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding Temp, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareLiveTempLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding Temp, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding Usage, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareLiveUsageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding Usage, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding Clock, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareLiveClockLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding Clock, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding MemoryClock, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareMemoryClockLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding MemoryClock, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding MemoryUsage, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareVramUsageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding MemoryUsage, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding Voltage, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareGpuVoltageLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding Voltage, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding Power, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareGpuPowerLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding Power, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding Fan, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareGpuFanLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding Fan, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                    <StackPanel Margin="0,0,22,6"
+                                                                                Visibility="{Binding Hotspot, Converter={StaticResource TextToVisibilityConverter}}">
+                                                                        <TextBlock Style="{StaticResource HardwareGpuDeviceLabelStyle}"
+                                                                                   Text="{Binding DataContext.HardwareGpuHotspotLabelText, RelativeSource={RelativeSource AncestorType={x:Type views:HardwarePage}}}" />
+                                                                        <TextBlock Margin="0,2,0,0"
+                                                                                   Style="{StaticResource HardwareGpuDeviceValueStyle}"
+                                                                                   Text="{Binding Hotspot, TargetNullValue=—, FallbackValue=—}" />
+                                                                    </StackPanel>
+                                                                </WrapPanel>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Expander.Content>
                             </Expander>

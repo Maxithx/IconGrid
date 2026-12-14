@@ -7,6 +7,7 @@
         <helpers:DiskHealthToBrushConverter x:Key="DiskHealthBrushConverter" />
         <helpers:FormattedNumberToDoubleConverter x:Key="FormattedNumberConverter" />
         <helpers:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter" />
+        <helpers:TextToVisibilityConverter x:Key="TextToVisibilityConverter" />
 
         <!--
             Text styles used inside the disk list. The shared template styles bind
@@ -50,6 +51,18 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!--
+            Same theme problem inside the per-GPU list: that DataTemplate's DataContext is a
+            GpuSnapshot (no theme properties), so TemplateCardTitleStyle/TemplateSmallTextStyle
+            cannot resolve TopBarForeground / SettingsSubtextForeground and fall back to black
+            on the dark theme. These variants read the Window DataContext instead.
+        -->
+        <Style x:Key="HardwareGpuDeviceTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource HardwareDiskTitleStyle}" />
+        <Style x:Key="HardwareGpuDeviceValueStyle" TargetType="TextBlock" BasedOn="{StaticResource HardwareDiskTitleStyle}">
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+        <Style x:Key="HardwareGpuDeviceLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource HardwareDiskSmallTextStyle}" />
 
         <Style x:Key="HardwareHeroExpanderToggleButtonStyle" TargetType="ToggleButton">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />

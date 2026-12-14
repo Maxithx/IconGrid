@@ -20,6 +20,15 @@ public sealed class HardwareSnapshotCollector : IDisposable
     private bool? _pawnIoInstalled;
     private DateTime _pawnIoCheckedUtc = DateTime.MinValue;
 
+    // Windows "busy time" CPU sampling (GetSystemTimes). Task Manager's CPU % is busy time
+    // relative to idle — LibreHardwareMonitor's "CPU Total" is utility/frequency weighted and
+    // reads far too high on this APU (99% while Task Manager showed 79%), so the launcher and
+    // the gaming overlay use the Windows numbers instead.
+    private ulong _lastIdleTime;
+    private ulong _lastKernelTime;
+    private ulong _lastUserTime;
+    private bool _hasCpuTimeSample;
+
     public HardwareSnapshotCollector()
     {
         _computer = new Computer
@@ -69,19 +78,27 @@ public sealed class HardwareSnapshotCollector : IDisposable
         {
         }
 
-        var (cpuTemp, gpuTemp, gpuHotspot) = CaptureTemperatures();
-        var cpuUsage = CaptureCpuUsage();
-        var gpuUsage = CaptureGpuUsage();
+        // One policy for every GPU metric: report the PRIMARY (discrete) card. Previously each
+        // helper picked the first GPU node LibreHardwareMonitor enumerated, which on a hybrid
+        // laptop is the AMD/Intel APU: its clock appeared in the gaming overlay while the
+        // discrete card's voltage/power/fan sensors were never read (they showed "—").
+        // A machine with a single GPU resolves to that GPU, so desktop behaviour is unchanged.
+        var primaryGpu = SelectPrimaryGpu();
+        var (cpuTemp, gpuTemp, gpuHotspot) = CaptureTemperatures(primaryGpu);
+        // Task Manager-compatible CPU load (busy time). LHM's "CPU Total" utility reading is
+        // frequency-weighted and reported 99 % on this APU where Windows showed 79 %.
+        var cpuUsage = ReadWindowsCpuUsage();
+        var gpuUsage = CaptureGpuUsage(primaryGpu);
         var cpuClock = CaptureCpuClock();
-        var gpuClock = CaptureGpuClock();
-        var gpuMemoryClock = CaptureGpuMemoryClock();
-        var gpuMemoryUsage = CaptureGpuMemoryUsage();
-        var gpuPower = CaptureGpuPower();
-        var gpuFan = CaptureGpuFan();
+        var gpuClock = primaryGpu == null ? null : ReadGpuClock(primaryGpu);
+        var gpuMemoryClock = primaryGpu == null ? null : ReadGpuMemoryClock(primaryGpu);
+        var gpuMemoryUsage = primaryGpu == null ? null : ReadGpuMemoryUsage(primaryGpu);
+        var gpuPower = primaryGpu == null ? null : ReadGpuPower(primaryGpu);
+        var gpuFan = primaryGpu == null ? null : ReadGpuFan(primaryGpu);
         var cpuVoltage = CaptureCpuVoltage();
         var cpuPower = CaptureCpuPower();
         var cpuFan = CaptureCpuFan();
-        var gpuVoltage = CaptureGpuVoltage();
+        var gpuVoltage = primaryGpu == null ? null : ReadGpuVoltage(primaryGpu);
         var smoothedCpuUsage = cpuUsage.HasValue ? SmoothCpuUsage(cpuUsage.Value) : (double?)null;
         var displayCpuUsage = smoothedCpuUsage.HasValue ? Math.Clamp(smoothedCpuUsage.Value, 1d, 100d) : (double?)null;
         var displayGpuUsage = gpuUsage.HasValue ? Math.Clamp(gpuUsage.Value, 0d, 100d) : (double?)null;
@@ -108,11 +125,59 @@ public sealed class HardwareSnapshotCollector : IDisposable
             CpuFan = cpuFan,
             GpuVoltage = gpuVoltage,
             GpuName = _gpuName,
+            Gpus = CaptureGpuDevices(primaryGpu),
             IsPawnIoAvailable = pawnIoAvailable
         };
     }
 
-    private (string? cpu, string? gpu, string? gpuHotspot) CaptureTemperatures()
+    /// <summary>
+    /// One entry per graphics device, primary card first. Hybrid laptops have an integrated
+    /// APU/iGPU plus a discrete card, and the APU genuinely has no voltage/power/fan sensors —
+    /// showing both rows is what makes that difference visible instead of looking like a bug.
+    /// </summary>
+    private List<GpuSnapshot> CaptureGpuDevices(IHardware? primaryGpu)
+    {
+        var devices = new List<GpuSnapshot>();
+
+        try
+        {
+            foreach (var hardware in _computer.Hardware)
+            {
+                if (!IsGpuHardwareType(hardware.HardwareType))
+                {
+                    continue;
+                }
+
+                var (temp, hotspot) = ReadGpuTemperatures(hardware);
+                var usage = ReadGpuUsage(hardware);
+
+                devices.Add(new GpuSnapshot
+                {
+                    Name = hardware.Name,
+                    IsPrimary = ReferenceEquals(hardware, primaryGpu),
+                    Temp = temp,
+                    Hotspot = hotspot,
+                    Usage = usage.HasValue ? $"{Math.Clamp(usage.Value, 0d, 100d):F0}%" : null,
+                    Clock = ReadGpuClock(hardware),
+                    MemoryClock = ReadGpuMemoryClock(hardware),
+                    MemoryUsage = ReadGpuMemoryUsage(hardware),
+                    Power = ReadGpuPower(hardware),
+                    Fan = ReadGpuFan(hardware),
+                    Voltage = ReadGpuVoltage(hardware)
+                });
+            }
+        }
+        catch
+        {
+        }
+
+        return devices
+            .OrderByDescending(device => device.IsPrimary)
+            .ThenBy(device => device.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private (string? cpu, string? gpu, string? gpuHotspot) CaptureTemperatures(IHardware? gpuHardware)
     {
         string? cpu = null;
         string? gpu = null;
@@ -122,26 +187,27 @@ public sealed class HardwareSnapshotCollector : IDisposable
         {
             foreach (var hardware in _computer.Hardware)
             {
-                if (hardware.HardwareType == HardwareType.Cpu)
+                if (hardware.HardwareType != HardwareType.Cpu)
                 {
-                    // Tjek for Intel N150 (SoC) arkitektur vs. traditionel Ryzen/CPU
-                    if (hardware.Name.Contains("N150", StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Intel N150: Brug en mere generel tilgang til SoC-sensorer
-                        cpu ??= SelectPreferredTemperatureSensor(hardware.Sensors, (name) => 1);
-                    }
-                    else
-                    {
-                        // Din eksisterende, optimerede Ryzen-logik (prioriterer Tctl)
-                        cpu ??= SelectPreferredTemperatureSensor(hardware.Sensors, GetCpuSensorPriority);
-                    }
+                    continue;
                 }
-                else if (IsGpuHardwareType(hardware.HardwareType))
+
+                // Tjek for Intel N150 (SoC) arkitektur vs. traditionel Ryzen/CPU
+                if (hardware.Name.Contains("N150", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Din eksisterende GPU-logik, som fungerer med Afterburner
-                    gpu ??= SelectPreferredTemperatureSensor(hardware.Sensors, GetGpuSensorPriority);
-                    gpuHotspot ??= SelectHotspotTemperatureSensor(hardware.Sensors);
+                    // Intel N150: Brug en mere generel tilgang til SoC-sensorer
+                    cpu ??= SelectPreferredTemperatureSensor(hardware.Sensors, (name) => 1);
                 }
+                else
+                {
+                    // Din eksisterende, optimerede Ryzen-logik (prioriterer Tctl)
+                    cpu ??= SelectPreferredTemperatureSensor(hardware.Sensors, GetCpuSensorPriority);
+                }
+            }
+
+            if (gpuHardware != null)
+            {
+                (gpu, gpuHotspot) = ReadGpuTemperatures(gpuHardware);
             }
         }
         catch
@@ -149,6 +215,116 @@ public sealed class HardwareSnapshotCollector : IDisposable
         }
 
         return (cpu, gpu, gpuHotspot);
+    }
+
+    /// <summary>Edge + hotspot temperature of ONE GPU node (shared by the primary card and the
+    /// per-device list so both always report the same numbers).</summary>
+    private static (string? temp, string? hotspot) ReadGpuTemperatures(IHardware gpu) =>
+        (SelectPreferredTemperatureSensor(gpu.Sensors, GetGpuSensorPriority),
+         SelectHotspotTemperatureSensor(gpu.Sensors));
+
+    /// <summary>
+    /// Picks the GPU that represents "the" graphics card in the launcher and on the Hardware
+    /// page. Hybrid laptops enumerate the integrated APU/iGPU first, and that node has no
+    /// voltage/power/fan sensors — so the old first-node policy reported APU clocks (wrong
+    /// MHz in the gaming overlay) and left those three values empty.
+    /// <para>
+    /// Scoring: an NVIDIA card always wins (NvAPI/NVML is the only source that exposes
+    /// voltage/power/fan on those machines), then any GPU with its own dedicated video memory;
+    /// known integrated names are pushed down so a shared-memory reading cannot outrank the
+    /// discrete card. A single-GPU machine always resolves to that GPU.
+    /// </para>
+    /// </summary>
+    private IHardware? SelectPrimaryGpu()
+    {
+        IHardware? best = null;
+        var bestScore = int.MinValue;
+
+        try
+        {
+            foreach (var hardware in _computer.Hardware)
+            {
+                if (!IsGpuHardwareType(hardware.HardwareType))
+                {
+                    continue;
+                }
+
+                var score = ScoreGpu(hardware);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = hardware;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return best;
+    }
+
+    private static int ScoreGpu(IHardware gpu)
+    {
+        var name = gpu.Name ?? string.Empty;
+        var score = 0;
+
+        if (name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
+        {
+            score += 400;
+        }
+
+        var dedicatedGb = ReadDedicatedMemoryGb(gpu.Sensors);
+        if (dedicatedGb >= 1)
+        {
+            score += 100 + (int)Math.Min(100, dedicatedGb * 10);
+        }
+        else if (dedicatedGb > 0)
+        {
+            score += 20;
+        }
+
+        if (IsIntegratedGpuName(name))
+        {
+            score -= 300;
+        }
+
+        return score;
+    }
+
+    /// <summary>True for the marketing names integrated GPUs report in LibreHardwareMonitor.</summary>
+    private static bool IsIntegratedGpuName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        // "AMD Radeon(TM) Vega 8 Graphics", "AMD Radeon(TM) Graphics" (Renoir/Cezanne),
+        // "Intel(R) UHD/Iris(R) Xe Graphics" etc. A discrete card name never contains these.
+        return name.Contains("Vega", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("UHD Graphics", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("HD Graphics", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Iris", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Radeon(TM) Graphics", StringComparison.OrdinalIgnoreCase) ||
+               name.Contains("Radeon Graphics", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Dedicated (not shared) video memory reported by the GPU node, in GB.</summary>
+    private static double ReadDedicatedMemoryGb(IEnumerable<ISensor> sensors)
+    {
+        var total = sensors
+            .Where(sensor => sensor.SensorType == SensorType.SmallData && sensor.Value.HasValue)
+            .Where(sensor => sensor.Name.Contains("GPU Memory Total", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(sensor => sensor.Value)
+            .FirstOrDefault();
+
+        if (total?.Value is not float megabytes || megabytes <= 0)
+        {
+            return 0;
+        }
+
+        return megabytes / 1024d;
     }
 
     /// <summary>
@@ -213,57 +389,77 @@ public sealed class HardwareSnapshotCollector : IDisposable
         return candidate == null ? null : FormatTemperature(candidate.Value);
     }
 
-    private float? CaptureCpuUsage()
+    /// <summary>
+    /// CPU busy percentage computed the same way Task Manager does it:
+    /// 100 * (1 - idleDelta / totalDelta) over the time since the previous capture.
+    /// </summary>
+    private float? ReadWindowsCpuUsage()
     {
         try
         {
-            foreach (var hardware in _computer.Hardware)
+            if (!GetSystemTimes(out var idle, out var kernel, out var user))
             {
-                if (hardware.HardwareType != HardwareType.Cpu)
-                {
-                    continue;
-                }
-
-                var usageSensor = hardware.Sensors
-                    .Where(sensor => sensor.SensorType == SensorType.Load && sensor.Value.HasValue)
-                    .OrderByDescending(sensor => GetCpuUsagePriority(sensor.Name))
-                    .FirstOrDefault();
-
-                return usageSensor?.Value;
+                return null;
             }
+
+            var idleTime = ToUInt64(idle);
+            var kernelTime = ToUInt64(kernel);
+            var userTime = ToUInt64(user);
+
+            if (!_hasCpuTimeSample)
+            {
+                _lastIdleTime = idleTime;
+                _lastKernelTime = kernelTime;
+                _lastUserTime = userTime;
+                _hasCpuTimeSample = true;
+                return null;
+            }
+
+            var idleDelta = idleTime - _lastIdleTime;
+            var totalDelta = (kernelTime - _lastKernelTime) + (userTime - _lastUserTime);
+            _lastIdleTime = idleTime;
+            _lastKernelTime = kernelTime;
+            _lastUserTime = userTime;
+
+            if (totalDelta == 0)
+            {
+                return null;
+            }
+
+            var busy = 1d - (idleDelta / (double)totalDelta);
+            return (float)Math.Clamp(busy * 100d, 0d, 100d);
         }
         catch
         {
+            return null;
         }
-
-        return null;
     }
 
+    private static ulong ToUInt64(System.Runtime.InteropServices.ComTypes.FILETIME value) =>
+        ((ulong)(uint)value.dwHighDateTime << 32) | (uint)value.dwLowDateTime;
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetSystemTimes(
+        out System.Runtime.InteropServices.ComTypes.FILETIME idleTime,
+        out System.Runtime.InteropServices.ComTypes.FILETIME kernelTime,
+        out System.Runtime.InteropServices.ComTypes.FILETIME userTime);
+
     /// <summary>
-    /// Reads the live GPU core voltage (for example "0,9875 V") from the same
-    /// LibreHardwareMonitor GPU node used for the GPU clock. The settings page
-    /// shows it next to the stock/profile curve voltages so the user can see the
-    /// effect of an applied undervolt without opening Afterburner.
+    /// Reads the live GPU core voltage (for example "0,9875 V") from the PRIMARY card.
+    /// The settings page shows it next to the stock/profile curve voltages so the user can
+    /// see the effect of an applied undervolt without opening Afterburner.
     /// </summary>
-    private string? CaptureGpuVoltage()
+    private static string? ReadGpuVoltage(IHardware gpu)
     {
         try
         {
-            foreach (var hardware in _computer.Hardware)
-            {
-                if (!IsGpuHardwareType(hardware.HardwareType))
-                {
-                    continue;
-                }
+            var voltageSensor = gpu.Sensors
+                .Where(sensor => sensor.SensorType == SensorType.Voltage && sensor.Value.HasValue)
+                .OrderByDescending(sensor => GetGpuVoltagePriority(sensor.Name))
+                .ThenByDescending(sensor => sensor.Value)
+                .FirstOrDefault();
 
-                var voltageSensor = hardware.Sensors
-                    .Where(sensor => sensor.SensorType == SensorType.Voltage && sensor.Value.HasValue)
-                    .OrderByDescending(sensor => GetGpuVoltagePriority(sensor.Name))
-                    .ThenByDescending(sensor => sensor.Value)
-                    .FirstOrDefault();
-
-                return FormatVoltage(voltageSensor?.Value);
-            }
+            return FormatVoltage(voltageSensor?.Value);
         }
         catch
         {
@@ -441,58 +637,34 @@ public sealed class HardwareSnapshotCollector : IDisposable
     private static bool IsCoreClockSensor(string? name) =>
         !string.IsNullOrWhiteSpace(name) && name.Contains("Core #", StringComparison.OrdinalIgnoreCase);
 
-    private float? CaptureGpuUsage()
+    private float? CaptureGpuUsage(IHardware? primaryGpu)
     {
         _gpuName = null;
         try
         {
-            float? nvidiaUsage = null;
-            string? nvidiaName = null;
-            float? fallbackUsage = null;
-            string? fallbackName = null;
-
-            foreach (var hardware in _computer.Hardware)
+            if (primaryGpu == null)
             {
-                if (!IsGpuHardwareType(hardware.HardwareType))
-                {
-                    continue;
-                }
-
-                var usageSensor = hardware.Sensors
-                    .Where(sensor => sensor.SensorType == SensorType.Load && sensor.Value.HasValue)
-                    .OrderByDescending(sensor => GetGpuUsagePriority(sensor.Name))
-                    .FirstOrDefault();
-
-                if (usageSensor == null)
-                    continue;
-
-                // Prefer NVIDIA GPU (dGPU) over integrated AMD/Intel GPU
-                if (hardware.Name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
-                {
-                    nvidiaUsage = usageSensor.Value;
-                    nvidiaName = hardware.Name;
-                    break; // NVIDIA found, stop looking
-                }
-
-                // Keep fallback in case no NVIDIA is found
-                fallbackUsage ??= usageSensor.Value;
-                fallbackName ??= hardware.Name;
+                return null;
             }
 
-            if (nvidiaUsage.HasValue)
-            {
-                _gpuName = nvidiaName;
-                return nvidiaUsage.Value;
-            }
-
-            _gpuName = fallbackName;
-            return fallbackUsage;
+            _gpuName = primaryGpu.Name;
+            return ReadGpuUsage(primaryGpu);
         }
         catch
         {
         }
 
         return null;
+    }
+
+    private static float? ReadGpuUsage(IHardware gpu)
+    {
+        var usageSensor = gpu.Sensors
+            .Where(sensor => sensor.SensorType == SensorType.Load && sensor.Value.HasValue)
+            .OrderByDescending(sensor => GetGpuUsagePriority(sensor.Name))
+            .FirstOrDefault();
+
+        return usageSensor?.Value;
     }
 
     private static int GetGpuUsagePriority(string? name)
@@ -521,24 +693,78 @@ public sealed class HardwareSnapshotCollector : IDisposable
         return 0;
     }
 
-    private string? CaptureGpuClock()
+    private static string? ReadGpuClock(IHardware gpu)
     {
         try
         {
-            foreach (var hardware in _computer.Hardware)
+            var clockSensor = gpu.Sensors
+                .Where(sensor => sensor.SensorType == SensorType.Clock && sensor.Value.HasValue)
+                .OrderByDescending(sensor => GetGpuClockPriority(sensor.Name))
+                .ThenByDescending(sensor => sensor.Value)
+                .FirstOrDefault();
+
+            return FormatGpuClock(clockSensor?.Value);
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
+    private static string? ReadGpuMemoryClock(IHardware gpu)
+    {
+        try
+        {
+            var sensor = gpu.Sensors
+                .Where(sensor => sensor.SensorType == SensorType.Clock &&
+                                 sensor.Value.HasValue &&
+                                 sensor.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(sensor => sensor.Value)
+                .FirstOrDefault();
+
+            return sensor?.Value is float value && value > 0
+                ? $"{value:F0} MHz"
+                : null;
+        }
+        catch
+        {
+        }
+
+        return null;
+    }
+
+    private static string? ReadGpuMemoryUsage(IHardware gpu)
+    {
+        try
+        {
+            var smallData = gpu.Sensors
+                .Where(sensor => sensor.SensorType == SensorType.SmallData && sensor.Value.HasValue)
+                .ToList();
+
+            var used = smallData.FirstOrDefault(sensor =>
+                sensor.Name.Contains("GPU Memory Used", StringComparison.OrdinalIgnoreCase))?.Value ??
+                smallData.FirstOrDefault(sensor =>
+                    sensor.Name.Contains("D3D Dedicated Memory Used", StringComparison.OrdinalIgnoreCase))?.Value;
+            var total = smallData.FirstOrDefault(sensor =>
+                sensor.Name.Contains("GPU Memory Total", StringComparison.OrdinalIgnoreCase))?.Value;
+
+            if (used.HasValue && total.HasValue && total.Value > 0)
             {
-                if (!IsGpuHardwareType(hardware.HardwareType))
-                {
-                    continue;
-                }
+                return $"{used.Value / 1024f:F1} / {total.Value / 1024f:F1} GB";
+            }
 
-                var clockSensor = hardware.Sensors
-                    .Where(sensor => sensor.SensorType == SensorType.Clock && sensor.Value.HasValue)
-                    .OrderByDescending(sensor => GetGpuClockPriority(sensor.Name))
-                    .ThenByDescending(sensor => sensor.Value)
-                    .FirstOrDefault();
+            // An APU/iGPU has no dedicated VRAM of its own — LibreHardwareMonitor reports the
+            // shared system-memory counters instead ("D3D Shared Memory ..."). Fall back to those
+            // so the integrated GPU still shows a memory figure instead of "—".
+            var sharedUsed = smallData.FirstOrDefault(sensor =>
+                sensor.Name.Contains("D3D Shared Memory Used", StringComparison.OrdinalIgnoreCase))?.Value;
+            var sharedTotal = smallData.FirstOrDefault(sensor =>
+                sensor.Name.Contains("D3D Shared Memory Total", StringComparison.OrdinalIgnoreCase))?.Value;
 
-                return FormatGpuClock(clockSensor?.Value);
+            if (sharedUsed.HasValue && sharedTotal.HasValue && sharedTotal.Value > 0)
+            {
+                return $"{sharedUsed.Value / 1024f:F1} / {sharedTotal.Value / 1024f:F1} GB";
             }
         }
         catch
@@ -548,91 +774,18 @@ public sealed class HardwareSnapshotCollector : IDisposable
         return null;
     }
 
-    private string? CaptureGpuMemoryClock()
+    private static string? ReadGpuPower(IHardware gpu)
     {
         try
         {
-            foreach (var hardware in _computer.Hardware)
-            {
-                if (!IsGpuHardwareType(hardware.HardwareType))
-                {
-                    continue;
-                }
+            var sensor = gpu.Sensors
+                .Where(sensor => sensor.SensorType == SensorType.Power && sensor.Value.HasValue)
+                .OrderByDescending(sensor => GetGpuPowerPriority(sensor.Name))
+                .FirstOrDefault();
 
-                var sensor = hardware.Sensors
-                    .Where(sensor => sensor.SensorType == SensorType.Clock &&
-                                     sensor.Value.HasValue &&
-                                     sensor.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(sensor => sensor.Value)
-                    .FirstOrDefault();
-
-                return sensor?.Value is float value && value > 0
-                    ? $"{value:F0} MHz"
-                    : null;
-            }
-        }
-        catch
-        {
-        }
-
-        return null;
-    }
-
-    private string? CaptureGpuMemoryUsage()
-    {
-        try
-        {
-            foreach (var hardware in _computer.Hardware)
-            {
-                if (!IsGpuHardwareType(hardware.HardwareType))
-                {
-                    continue;
-                }
-
-                var smallData = hardware.Sensors
-                    .Where(sensor => sensor.SensorType == SensorType.SmallData && sensor.Value.HasValue)
-                    .ToList();
-
-                var used = smallData.FirstOrDefault(sensor =>
-                    sensor.Name.Contains("GPU Memory Used", StringComparison.OrdinalIgnoreCase))?.Value ??
-                    smallData.FirstOrDefault(sensor =>
-                        sensor.Name.Contains("D3D Dedicated Memory Used", StringComparison.OrdinalIgnoreCase))?.Value;
-                var total = smallData.FirstOrDefault(sensor =>
-                    sensor.Name.Contains("GPU Memory Total", StringComparison.OrdinalIgnoreCase))?.Value;
-
-                if (used.HasValue && total.HasValue && total.Value > 0)
-                {
-                    return $"{used.Value / 1024f:F1} / {total.Value / 1024f:F1} GB";
-                }
-            }
-        }
-        catch
-        {
-        }
-
-        return null;
-    }
-
-    private string? CaptureGpuPower()
-    {
-        try
-        {
-            foreach (var hardware in _computer.Hardware)
-            {
-                if (!IsGpuHardwareType(hardware.HardwareType))
-                {
-                    continue;
-                }
-
-                var sensor = hardware.Sensors
-                    .Where(sensor => sensor.SensorType == SensorType.Power && sensor.Value.HasValue)
-                    .OrderByDescending(sensor => GetGpuPowerPriority(sensor.Name))
-                    .FirstOrDefault();
-
-                return sensor?.Value is float value && value > 0
-                    ? $"{value:F0} W"
-                    : null;
-            }
+            return sensor?.Value is float value && value > 0
+                ? $"{value:F0} W"
+                : null;
         }
         catch
         {
@@ -662,26 +815,18 @@ public sealed class HardwareSnapshotCollector : IDisposable
         return name.Contains("Power", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
     }
 
-    private string? CaptureGpuFan()
+    private static string? ReadGpuFan(IHardware gpu)
     {
         try
         {
-            foreach (var hardware in _computer.Hardware)
-            {
-                if (!IsGpuHardwareType(hardware.HardwareType))
-                {
-                    continue;
-                }
+            var sensor = gpu.Sensors
+                .Where(sensor => sensor.SensorType == SensorType.Fan && sensor.Value.HasValue)
+                .OrderByDescending(sensor => sensor.Value)
+                .FirstOrDefault();
 
-                var sensor = hardware.Sensors
-                    .Where(sensor => sensor.SensorType == SensorType.Fan && sensor.Value.HasValue)
-                    .OrderByDescending(sensor => sensor.Value)
-                    .FirstOrDefault();
-
-                return sensor?.Value is float value && value > 0
-                    ? $"{value:F0} RPM"
-                    : null;
-            }
+            return sensor?.Value is float value && value > 0
+                ? $"{value:F0} RPM"
+                : null;
         }
         catch
         {

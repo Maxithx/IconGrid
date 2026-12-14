@@ -27,6 +27,13 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- Which native FPS agent build is copied to Tools\FpsAgent\. Must stay Release:
+         the Debug native agent links the debug CRT (MSVCP140D/VCRUNTIME140D/ucrtbased),
+         which is only present on machines with the Visual C++ toolset installed. -->
+    <FpsAgentNativeConfiguration Condition="'$(FpsAgentNativeConfiguration)' == ''">Release</FpsAgentNativeConfiguration>
+  </PropertyGroup>
+
   <!-- Exclude standalone tool projects from the WPF app's default compile globs -->
   <ItemGroup>
     <Compile Remove="tools\**\*.cs" />
@@ -97,7 +104,16 @@
       <TargetPath>Tools\IconGridUpdate.ps1</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
-    <Content Include="Native\FpsAgent\bin\$(Configuration)\IconGridFpsAgent.exe">
+    <!-- The native FPS agent is C++. Its Debug configuration links the DEBUG CRT
+         (MSVCP140D.dll / VCRUNTIME140D.dll / VCRUNTIME140_1D.dll / ucrtbased.dll), which only
+         exists on machines with the Visual C++ toolset installed. Because this element used
+         $(Configuration), a Debug app build shipped the Debug native agent and it died on the
+         test machine at startup with "MSVCP140D.dll blev ikke fundet" / "VCRUNTIME140D.dll blev
+         ikke fundet" / "ucrtbased.dll blev ikke fundet".
+         Default to the RELEASE native agent (the release CRT is present on every supported
+         Windows install). Override with -p:FpsAgentNativeConfiguration=Debug only when actively
+         debugging the native agent on a machine that has the C++ toolset. -->
+    <Content Include="Native\FpsAgent\bin\$(FpsAgentNativeConfiguration)\IconGridFpsAgent.exe">
       <TargetPath>Tools\FpsAgent\IconGridFpsAgent.exe</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

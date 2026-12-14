@@ -42,6 +42,14 @@ public sealed class HardwareMonitorSnapshot
     public string? GpuName { get; set; }
     public bool IsPawnIoAvailable { get; set; }
 
+    /// <summary>
+    /// Every graphics device on the machine, primary (discrete) card first. A hybrid laptop
+    /// has two entries (for example an AMD APU + an NVIDIA RTX card); a desktop has one.
+    /// The single-value GPU fields above always describe the primary entry, so the monitor
+    /// row and the gaming overlay keep showing the card that actually renders frames.
+    /// </summary>
+    public List<GpuSnapshot>? Gpus { get; set; }
+
     /// <summary>Rolling hotspot/GPU temperature samples (one every 5 seconds).</summary>
     public List<HotspotTrendPoint>? HotspotTrend { get; set; }
 
@@ -57,4 +65,26 @@ public sealed class HotspotTrendPoint
     public DateTime CapturedAtUtc { get; set; }
     public double HotspotC { get; set; }
     public double EdgeC { get; set; }
+}
+
+/// <summary>
+/// One live graphics device. A record so the launcher can compare two consecutive snapshots
+/// cheaply (sequence equality) and only rebind the Hardware page when a value actually changed.
+/// </summary>
+public sealed record GpuSnapshot
+{
+    public string Name { get; init; } = "--";
+
+    /// <summary>True for the card the launcher/overlay reports (the discrete one).</summary>
+    public bool IsPrimary { get; init; }
+
+    public string? Temp { get; init; }
+    public string? Hotspot { get; init; }
+    public string? Usage { get; init; }
+    public string? Clock { get; init; }
+    public string? MemoryClock { get; init; }
+    public string? MemoryUsage { get; init; }
+    public string? Power { get; init; }
+    public string? Fan { get; init; }
+    public string? Voltage { get; init; }
 }
